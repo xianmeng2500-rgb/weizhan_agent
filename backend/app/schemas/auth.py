@@ -9,6 +9,37 @@ class LoginRequest(BaseModel):
     password: str
 
 
+# ---------------- 邮箱自助注册 / 邮箱验证码登录 ----------------
+
+class MailCodeSendRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255, description="邮箱地址")
+    purpose: str = Field("login", pattern="^(register|login)$", description="register/login")
+
+
+class MailCodeSendOut(BaseModel):
+    message: str
+    expires_in: int = 0
+    debug_code: Optional[str] = None  # 仅调试模式返回
+
+
+class EmailRegisterRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    code: str = Field(..., min_length=4, max_length=10)
+    nickname: Optional[str] = Field(None, max_length=64)
+    password: Optional[str] = Field(None, min_length=6, max_length=64, description="选填，设置后也可用密码登录")
+    recommend_code: Optional[str] = Field(None, max_length=32, description="分销推广码（选填）")
+
+
+class LoginByCodeRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    code: str = Field(..., min_length=4, max_length=10)
+
+
+class RegistrationStatusOut(BaseModel):
+    enabled: bool
+    mail_provider: str
+
+
 class ChangePasswordRequest(BaseModel):
     old_password: str = Field(..., min_length=6, max_length=64)
     new_password: str = Field(..., min_length=6, max_length=64)

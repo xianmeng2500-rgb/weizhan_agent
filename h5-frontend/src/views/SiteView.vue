@@ -101,6 +101,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import api from '@/api'
 import { useWeChatShare } from '@/composables/useWeChatShare'
+import { reportBlocked } from '@/composables/useSiteBlocked'
 
 const route = useRoute()
 const router = useRouter()
@@ -210,13 +211,9 @@ async function loadSite() {
       }
     }
   } catch (err: any) {
-    if (err.response?.status === 403) {
-      showToast(err.response.data?.detail || '微站不可访问')
-    } else if (err.response?.status === 404) {
-      showToast('微站不存在')
-    } else {
-      showToast(err.response?.data?.detail || '加载失败')
-    }
+    // 403/404：整页展示接口返回的提示（下线/到期/未开放），不留空白
+    if (reportBlocked(err)) return
+    showToast(err.response?.data?.detail || '加载失败')
     return
   }
   api.post(`/p/sites/${code}/access`, {}).catch(() => {})
@@ -230,9 +227,10 @@ async function loadModules() {
   } catch (err: any) {
     if (err.response?.status === 401 && err.response?.data?.detail === '请先登录') {
       router.push(`/s/${code}/login`)
-    } else {
-      showToast(err.response?.data?.detail || '模块加载失败')
+      return
     }
+    if (reportBlocked(err)) return
+    showToast(err.response?.data?.detail || '模块加载失败')
   }
 }
 

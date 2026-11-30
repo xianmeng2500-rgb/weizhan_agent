@@ -39,6 +39,30 @@ class Settings(BaseSettings):
     OSS_ENDPOINT: str = "oss-cn-hangzhou.aliyuncs.com"
     OSS_CUSTOM_DOMAIN: str = ""
 
+    # 邮箱自助注册 / 邮箱验证码（SMTP 密钥优先从 SystemConfig 表读取，此处为 .env 回退）
+    SELF_REGISTER_ENABLED: bool = True
+    SELF_REGISTER_ROLE: str = "admin"  # 自助注册用户的默认角色
+    # 自助注册新手体验包（SystemConfig 表优先，此处为 .env 回退）
+    REGISTER_GIFT_ENABLED: bool = True
+    REGISTER_GIFT_CREDIT_QUANTITY: int = 1  # 赠送上线额度次数
+    REGISTER_GIFT_MEMBERSHIP_DAYS: int = 7  # 赠送体验会员天数
+    MAIL_PROVIDER: str = "debug"  # debug / smtp
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 465
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_SSL: bool = True  # True=SSL(465) / False=STARTTLS(587)
+    MAIL_CODE_TTL_SECONDS: int = 300  # 验证码有效期
+    MAIL_SEND_INTERVAL_SECONDS: int = 60  # 同邮箱发送间隔
+    MAIL_DAILY_LIMIT_PER_EMAIL: int = 10  # 单邮箱每日发送上限
+    MAIL_DAILY_LIMIT_PER_IP: int = 30  # 单 IP 每日发送上限
+    MAIL_MAX_VERIFY_ATTEMPTS: int = 5  # 单个验证码最大校验次数
+    MAIL_DEBUG_EXPOSE_CODE: bool = True  # 调试模式接口返回验证码（生产切 smtp 后必须关闭）
+
+    # 微站在线时长（天）：上线后倒计时 N 天自动下线，0 表示不自动下线
+    SITE_ONLINE_DAYS: int = 30
+
     # 上传配置
     MAX_FILE_SIZE: int = 10485760  # 10MB（图片上传）
     ALLOWED_FILE_TYPES: str = "jpg,png,gif,webp,jpeg"

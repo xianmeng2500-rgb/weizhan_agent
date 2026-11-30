@@ -94,6 +94,11 @@ class SiteOut(BaseModel):
     need_checkin: bool = False
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
+    # 在线生命周期：上线后 online_days 天自动下线
+    online_at: Optional[datetime] = None
+    offline_at: Optional[datetime] = None
+    online_days: int = 0
+    remain_days: Optional[int] = None
     status: str
     close_message: Optional[str] = None
     created_by: Optional[int] = None

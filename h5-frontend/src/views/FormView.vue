@@ -251,6 +251,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast, showSuccessToast } from 'vant'
 import api from '@/api'
+import { reportBlocked } from '@/composables/useSiteBlocked'
 import { areaList } from '@vant/area-data'
 
 const route = useRoute()
@@ -644,6 +645,7 @@ async function loadModule() {
       }
     }
   } catch (err: any) {
+    if (reportBlocked(err)) return
     showToast(err.response?.data?.detail || '表单加载失败')
   } finally {
     loading.value = false

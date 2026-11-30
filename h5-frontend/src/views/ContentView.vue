@@ -11,6 +11,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import api from '@/api'
+import { reportBlocked } from '@/composables/useSiteBlocked'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +23,7 @@ async function loadContent() {
   try {
     content.value = await api.get(`/p/modules/${moduleId}`)
   } catch (err: any) {
+    if (reportBlocked(err)) return
     showToast(err.response?.data?.detail || '内容加载失败')
   }
 }

@@ -54,6 +54,7 @@ export const TX_TYPE_TEXT: Record<string, string> = {
   purchase_membership: '购买会员',
   purchase_credit: '购买场次',
   ai_generate: 'AI生图',
+  register_gift: '注册赠送',
   refund: '退款',
 }
 

@@ -1,4 +1,5 @@
 """公开接口路由 - H5前端访问"""
+import logging
 from datetime import datetime, timezone
 from hashlib import sha1
 import json
@@ -24,6 +25,7 @@ from app.services import (
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/p", tags=["公开接口"])
+logger = logging.getLogger(__name__)
 
 
 def _utcnow() -> datetime:
@@ -107,15 +109,37 @@ def _login_form_config(site: Site) -> dict:
         return {"position": "center"}
 
 
-def _check_site_status(site: Site) -> None:
-    """检查微站时间状态"""
+def _site_closed(status_code: int, detail: str) -> HTTPException:
+    """微站整体不可访问（下线/到期/未开放/不存在）
+
+    带 X-Site-Closed 响应头：H5 据此整页展示提示文案，而不是只弹 toast 留白页。
+    与「无权访问此模块」「账号已被禁用」等局部 403 区分开。
+    """
+    return HTTPException(status_code=status_code, detail=detail, headers={"X-Site-Closed": "1"})
+
+
+def _check_site_status(site: Site, db: Session | None = None) -> None:
+    """检查微站时间状态（含在线时长到期：上线满 N 天自动下线）"""
     now = _now()
     if site.status == "offline":
-        raise HTTPException(status_code=403, detail=site.close_message or "微站已关闭")
+        raise _site_closed(403, site.close_message or "微站已关闭")
+    # 在线时长到期（定时任务每 10 分钟跑一次，这里做实时兜底，避免到期后仍可访问）
+    # offline_at 以 UTC 存储，须用 _utcnow() 比较
+    if site.offline_at and _utcnow() >= site.offline_at:
+        site.status = "offline"
+        site.online_at = None
+        site.offline_at = None
+        if db is not None:
+            try:
+                db.commit()
+            except Exception as e:  # noqa: BLE001 落库失败也要拦截访问
+                db.rollback()
+                logger.warning(f"[PUBLIC] 自动下线落库失败: {e}")
+        raise _site_closed(403, site.close_message or "微站已到期下线，请联系主办方续期")
     if site.start_time and now < site.start_time:
-        raise HTTPException(status_code=403, detail="微站尚未开启")
+        raise _site_closed(403, "微站尚未开启")
     if site.end_time and now > site.end_time:
-        raise HTTPException(status_code=403, detail=site.close_message or "微站已关闭")
+        raise _site_closed(403, site.close_message or "微站已关闭")
 
 
 @router.get("/runtime-config")
@@ -164,8 +188,8 @@ def get_site_public(
     """H5 - 获取微站展示信息(无需认证)"""
     site = db.query(Site).filter(Site.code == code, Site.status == "online").first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在或未上线")
-    _check_site_status(site)
+        raise _site_closed(404, "微站不存在或未上线")
+    _check_site_status(site, db)
     return {
         "id": site.id,
         "name": site.name,
@@ -201,8 +225,8 @@ def get_wechat_signature(
     """为已上线微站生成微信 JS-SDK 签名，不暴露全局密钥。"""
     site = db.query(Site).filter(Site.code == code, Site.status == "online").first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在或未上线")
-    _check_site_status(site)
+        raise _site_closed(404, "微站不存在或未上线")
+    _check_site_status(site, db)
     config = db.query(SystemConfig).filter(SystemConfig.id == 1).first()
     if not config or not config.wechat_share_enabled:
         return {"enabled": False}
@@ -237,8 +261,8 @@ def get_frontend_session(
     """H5 - 校验当前微站的前端登录状态。"""
     site = db.query(Site).filter(Site.code == code, Site.status == "online").first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在或未上线")
-    _check_site_status(site)
+        raise _site_closed(404, "微站不存在或未上线")
+    _check_site_status(site, db)
     if not site.need_login:
         return {"need_login": False, "authenticated": True}
     if not account or account.site_id != site.id:
@@ -255,8 +279,8 @@ def get_account_profile(
     """H5 - 获取当前登录用户的个人信息，用于二维码签到展示"""
     site = db.query(Site).filter(Site.code == code, Site.status == "online").first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在或未上线")
-    _check_site_status(site)
+        raise _site_closed(404, "微站不存在或未上线")
+    _check_site_status(site, db)
     if not account or account.site_id != site.id:
         raise HTTPException(status_code=401, detail="请先登录")
     return {
@@ -275,8 +299,8 @@ def login_frontend(
     """H5 - 前端用户登录，支持多字段登录"""
     site = db.query(Site).filter(Site.code == code).first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在")
-    _check_site_status(site)
+        raise _site_closed(404, "微站不存在")
+    _check_site_status(site, db)
 
     # 收集提交的登录字段值
     submitted: dict[str, str] = {}
@@ -361,8 +385,8 @@ def get_visible_modules(
     """H5 - 获取可见模块列表"""
     site = db.query(Site).filter(Site.code == code, Site.status == "online").first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在")
-    _check_site_status(site)
+        raise _site_closed(404, "微站不存在")
+    _check_site_status(site, db)
 
     if site.need_login and not account:
         raise HTTPException(status_code=401, detail="请先登录")
@@ -436,9 +460,9 @@ def get_module_content(
     """H5 - 获取模块内容"""
     module = db.query(Module).filter(Module.id == module_id).first()
     if not module:
-        raise HTTPException(status_code=404, detail="模块不存在")
+        raise _site_closed(404, "模块不存在")
     if not module.is_active:
-        raise HTTPException(status_code=404, detail="模块不存在")
+        raise _site_closed(404, "模块不存在")
 
     # 检查时间
     now = _now()
@@ -481,7 +505,7 @@ def record_access(
     """H5 - 上报访问日志"""
     site = db.query(Site).filter(Site.code == code).first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在")
+        raise _site_closed(404, "微站不存在")
 
     log = AccessLog(
         site_id=site.id,
@@ -507,7 +531,7 @@ def record_click(
     """H5 - 上报模块点击"""
     site = db.query(Site).filter(Site.code == code).first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在")
+        raise _site_closed(404, "微站不存在")
 
     log = ModuleClickLog(
         site_id=site.id,
@@ -624,8 +648,8 @@ def get_checkin_status(
     """H5 - 查询当前登录用户的签到状态（含各场次状态）"""
     site = db.query(Site).filter(Site.code == code, Site.status == "online").first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在或未上线")
-    _check_site_status(site)
+        raise _site_closed(404, "微站不存在或未上线")
+    _check_site_status(site, db)
     if not site.need_login:
         raise HTTPException(status_code=400, detail="该微站未开启签到")
     if not account:
@@ -645,8 +669,8 @@ def get_checkin_qrcode(
     仅当存在待签到场次时返回二维码。"""
     site = db.query(Site).filter(Site.code == code, Site.status == "online").first()
     if not site:
-        raise HTTPException(status_code=404, detail="微站不存在或未上线")
-    _check_site_status(site)
+        raise _site_closed(404, "微站不存在或未上线")
+    _check_site_status(site, db)
     if not site.need_login:
         raise HTTPException(status_code=400, detail="该微站未开启签到")
     if not account:

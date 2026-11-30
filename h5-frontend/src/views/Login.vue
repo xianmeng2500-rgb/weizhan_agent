@@ -57,6 +57,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showSuccessToast, showFailToast } from 'vant'
 import api from '@/api'
+import { reportBlocked } from '@/composables/useSiteBlocked'
 import { useWeChatShare } from '@/composables/useWeChatShare'
 
 const route = useRoute()
@@ -106,7 +107,9 @@ async function loadSite() {
     loginInputs.length = 0
     loginFields.value.forEach(() => loginInputs.push(''))
     setupWeChatShare(res)
-  } catch {
+  } catch (err: any) {
+    // 微站已下线/不存在：整页展示接口提示，不再展示登录表单
+    if (reportBlocked(err)) return
     loadError.value = true
     // 加载失败时使用默认账号登录
     loginFields.value = [{ key: 'username', display_name: '账号', type: 'text' }]

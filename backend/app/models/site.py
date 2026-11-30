@@ -30,6 +30,8 @@ class Site(Base):
     need_checkin = Column(Boolean, default=False, nullable=False, comment="是否需要签到系统")
     start_time = Column(DateTime, nullable=True, comment="开启时间")
     end_time = Column(DateTime, nullable=True, comment="关闭时间")
+    online_at = Column(DateTime, nullable=True, comment="最近一次上线时间(UTC)")
+    offline_at = Column(DateTime, nullable=True, comment="自动下线时间(UTC)=上线时间+30天")
     status = Column(String(20), default="draft", nullable=False, comment="状态: draft/online/offline")
     close_message = Column(Text, nullable=True, comment="关闭后提示文案")
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True, comment="创建者")

@@ -94,6 +94,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import api from '@/api'
+import { reportBlocked } from '@/composables/useSiteBlocked'
 
 const route = useRoute()
 const router = useRouter()
@@ -157,6 +158,7 @@ async function loadData() {
       }
     })
   } catch (err: any) {
+    if (reportBlocked(err)) return
     showToast(err.response?.data?.detail || '资料加载失败')
   } finally {
     loading.value = false

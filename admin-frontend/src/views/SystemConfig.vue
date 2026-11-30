@@ -112,6 +112,68 @@
         </div>
       </el-card>
 
+      <el-card shadow="never" class="config-card">
+        <template #header><div class="card-title">邮箱注册 / 验证码登录</div></template>
+        <div class="config-grid">
+          <el-form-item label="开放邮箱自助注册">
+            <el-switch v-model="form.self_register_enabled" />
+          </el-form-item>
+          <el-form-item label="邮件服务商">
+            <el-select v-model="form.mail_provider" style="width: 100%">
+              <el-option label="调试模式（不发真实邮件）" value="debug" />
+              <el-option label="SMTP 邮件" value="smtp" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="SMTP 主机">
+            <el-input v-model="form.smtp_host" placeholder="如 smtp.qq.com / smtp.163.com" :disabled="form.mail_provider !== 'smtp'" />
+          </el-form-item>
+          <el-form-item label="SMTP 端口">
+            <el-input-number v-model="form.smtp_port" :min="1" :max="65535" controls-position="right" style="width: 100%" :disabled="form.mail_provider !== 'smtp'" />
+          </el-form-item>
+          <el-form-item label="SMTP 账号">
+            <el-input v-model="form.smtp_user" placeholder="发件邮箱地址" :disabled="form.mail_provider !== 'smtp'" />
+          </el-form-item>
+          <el-form-item :label="`SMTP 密码/授权码${form.smtp_password_configured ? '（已配置，留空不修改）' : ''}`">
+            <el-input v-model="form.smtp_password" type="password" show-password placeholder="邮箱授权码，非登录密码" :disabled="form.mail_provider !== 'smtp'" />
+          </el-form-item>
+          <el-form-item label="发件人地址">
+            <el-input v-model="form.smtp_from" placeholder="留空则使用 SMTP 账号" :disabled="form.mail_provider !== 'smtp'" />
+          </el-form-item>
+          <el-form-item label="SSL 连接">
+            <el-switch v-model="form.smtp_use_ssl" :disabled="form.mail_provider !== 'smtp'" />
+            <span class="form-hint inline">开启=SSL(465)，关闭=STARTTLS(587)</span>
+          </el-form-item>
+          <el-form-item label="调试模式返回验证码" class="span-2">
+            <el-switch v-model="form.mail_debug_expose_code" />
+            <span class="form-hint inline">仅 debug 模式生效，验证码会直接显示在页面上，方便未配邮箱时测试</span>
+          </el-form-item>
+        </div>
+        <el-alert type="warning" :closable="false" show-icon class="mail-warning" v-if="form.mail_provider === 'debug'">
+          <template #title>当前为调试模式，未发送真实邮件。正式对外前请切换为 SMTP 并关闭「调试模式返回验证码」，否则任何人都能获取他人邮箱的验证码。</template>
+        </el-alert>
+        <div class="form-hint">
+          自助注册用户默认角色为 admin（可创建微站、管理自己的子账号）。注册成功后按下方「新用户注册赠送」配置发放体验权益，可在会员中心查看；注册后可选用密码登录，也可始终用邮箱验证码登录。
+        </div>
+      </el-card>
+
+      <el-card shadow="never" class="config-card">
+        <template #header><div class="card-title">新用户注册赠送</div></template>
+        <div class="config-grid">
+          <el-form-item label="启用新手体验包">
+            <el-switch v-model="form.register_gift_enabled" active-text="已启用" inactive-text="未启用" />
+          </el-form-item>
+          <el-form-item label="赠送上线额度（次）">
+            <el-input-number v-model="form.register_gift_credit_quantity" :min="0" :max="50" controls-position="right" style="width: 100%" :disabled="!form.register_gift_enabled" />
+          </el-form-item>
+          <el-form-item label="赠送体验会员（天）">
+            <el-input-number v-model="form.register_gift_membership_days" :min="0" :max="365" controls-position="right" style="width: 100%" :disabled="!form.register_gift_enabled" />
+          </el-form-item>
+        </div>
+        <div class="form-hint">
+          仅对邮箱自助注册的新账号生效，超管在后台手动创建的账号不赠送；每个账号仅赠送一次（按流水去重）。体验会员用于解锁建站，上线额度在每次「上线」时消耗 1 个、有效期 365 天。关闭开关或填 0 即停止赠送，已发放的权益不受影响。赠送不扣钱包余额、不参与分销返佣。
+        </div>
+      </el-card>
+
       <div class="actions"><el-button type="primary" :loading="saving" @click="save">保存配置</el-button></div>
     </el-form>
   </div>
@@ -145,6 +207,19 @@ const form = reactive({
   ai_image_model: 'wan2.2-t2i-flash',
   max_accounts_per_site: 2000,
   max_submissions_per_site: 2000,
+  self_register_enabled: true,
+  register_gift_enabled: true,
+  register_gift_credit_quantity: 1,
+  register_gift_membership_days: 7,
+  mail_provider: 'debug',
+  smtp_host: '',
+  smtp_port: 465,
+  smtp_user: '',
+  smtp_password: '',
+  smtp_password_configured: false,
+  smtp_from: '',
+  smtp_use_ssl: true,
+  mail_debug_expose_code: true,
 })
 
 async function load() {
@@ -155,6 +230,7 @@ async function load() {
       wechat_app_secret: '',
       oss_access_key_secret: '',
       ai_api_key: '',
+      smtp_password: '',
       local_icon_library: Array.isArray(data.local_icon_library) ? data.local_icon_library : [],
     })
   } finally {
@@ -184,6 +260,18 @@ async function save() {
       ai_image_model: form.ai_image_model,
       max_accounts_per_site: form.max_accounts_per_site,
       max_submissions_per_site: form.max_submissions_per_site,
+      self_register_enabled: form.self_register_enabled,
+      register_gift_enabled: form.register_gift_enabled,
+      register_gift_credit_quantity: form.register_gift_credit_quantity,
+      register_gift_membership_days: form.register_gift_membership_days,
+      mail_provider: form.mail_provider,
+      smtp_host: form.smtp_host,
+      smtp_port: form.smtp_port,
+      smtp_user: form.smtp_user,
+      smtp_password: form.smtp_password || undefined,
+      smtp_from: form.smtp_from,
+      smtp_use_ssl: form.smtp_use_ssl,
+      mail_debug_expose_code: form.mail_debug_expose_code,
     })
     ElMessage.success('管理员配置已保存')
     await load()
@@ -205,6 +293,8 @@ onMounted(load)
 .config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .config-grid .span-2 { grid-column: 1 / -1; }
 .form-hint { margin-top: -6px; color: #909399; font-size: 12px; line-height: 1.6; }
+.form-hint.inline { margin: 0 0 0 10px; }
+.mail-warning { margin-bottom: 8px; }
 .icon-list { display: flex; flex-direction: column; gap: 10px; }
 .icon-row { display: grid; grid-template-columns: 44px minmax(120px, 0.6fr) minmax(180px, 1.4fr) auto; align-items: center; gap: 10px; }
 .icon-preview { width: 40px; height: 40px; border: 1px solid #ebeef5; border-radius: 6px; color: #909399; font-size: 11px; }

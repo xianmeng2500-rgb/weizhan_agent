@@ -10,6 +10,7 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String(64), unique=True, index=True, nullable=False, comment="用户名")
+    email = Column(String(255), nullable=True, index=True, comment="邮箱(验证码注册/登录)")
     password_hash = Column(String(255), nullable=False, comment="密码哈希")
     nickname = Column(String(64), nullable=True, comment="昵称")
     role = Column(String(20), default="sub_admin", nullable=False, comment="角色: super_admin/admin/sub_admin")

@@ -1,9 +1,15 @@
 """认证路由 - 后台管理员登录与账号管理"""
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+import logging
+import secrets
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User
+from app.config import settings
 from app.utils.security import verify_password, create_access_token, hash_password
+from app.utils.rate_limit import _client_ip
+from app.services import mail_service, distribution_service
 from app.utils.deps import (
     get_current_admin,
     can_manage_accounts,
@@ -16,9 +22,12 @@ from app.schemas.auth import (
     LoginRequest, TokenResponse, UserInfo,
     AdminUserCreate, AdminUserUpdate, AdminUserOut,
     ChangePasswordRequest,
+    MailCodeSendRequest, MailCodeSendOut, EmailRegisterRequest,
+    LoginByCodeRequest, RegistrationStatusOut,
 )
 
 router = APIRouter(prefix="/auth", tags=["认证"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -41,6 +50,144 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
         nickname=user.nickname or user.username,
         role=user.role,
     )
+
+
+# ---------------- 邮箱自助注册 / 邮箱验证码登录 ----------------
+
+def _find_by_email(db: Session, email: str) -> User | None:
+    """按邮箱查用户；兼容历史账号仅把邮箱填在 username 的情况"""
+    email = mail_service.normalize_email(email)
+    return db.query(User).filter(
+        or_(User.email == email, User.username == email)
+    ).first()
+
+
+def _issue_token(user: User) -> TokenResponse:
+    return TokenResponse(
+        access_token=create_access_token(subject=str(user.id), token_type="admin"),
+        nickname=user.nickname or user.username,
+        role=user.role,
+    )
+
+
+@router.get("/registration-status", response_model=RegistrationStatusOut)
+def registration_status(db: Session = Depends(get_db)):
+    """公开接口：前端据此决定是否展示「注册」入口"""
+    cfg = mail_service.get_mail_settings(db)
+    return RegistrationStatusOut(
+        enabled=mail_service.get_registration_enabled(db),
+        mail_provider=cfg.provider,
+    )
+
+
+@router.post("/send-code", response_model=MailCodeSendOut)
+def send_mail_code(
+    req: MailCodeSendRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """发送邮箱验证码（register / login 两种用途）"""
+    if not mail_service.is_valid_email(req.email):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邮箱格式不正确")
+    if req.purpose == "register" and not mail_service.get_registration_enabled(db):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前未开放自助注册")
+
+    email = mail_service.normalize_email(req.email)
+    user = _find_by_email(db, email)
+    if req.purpose == "register" and user:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该邮箱已注册，请直接登录")
+    if req.purpose == "login" and not user:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该邮箱未注册，请先注册")
+
+    result = mail_service.send_code(db, email, req.purpose, _client_ip(request))
+    if not result.ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.message)
+    return MailCodeSendOut(
+        message=result.message,
+        expires_in=result.expires_in,
+        debug_code=result.debug_code,
+    )
+
+
+@router.post("/register", response_model=TokenResponse)
+def register_by_email(req: EmailRegisterRequest, db: Session = Depends(get_db)):
+    """邮箱 + 验证码注册，成功后直接登录
+
+    默认角色由 settings.SELF_REGISTER_ROLE 控制（默认 admin，可建站并管理自己的子账号）；
+    注册成功后发放「新手体验包」（体验会员 + 上线额度，可在系统配置中调整/关闭）。
+    """
+    if not mail_service.get_registration_enabled(db):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前未开放自助注册")
+    email = mail_service.normalize_email(req.email)
+    if not mail_service.is_valid_email(email):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邮箱格式不正确")
+    if _find_by_email(db, email):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该邮箱已注册，请直接登录")
+
+    ok, err = mail_service.verify_code(db, email, "register", req.code)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err)
+
+    # 推广码先校验，避免注册到一半失败
+    recommender = None
+    if req.recommend_code and req.recommend_code.strip():
+        recommender = distribution_service.resolve_recommend_code(db, req.recommend_code.strip())
+        if not recommender:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="推广码不存在或对应账号已停用")
+
+    # 用户名默认取邮箱；与存量账号冲突时加前缀，仍冲突则报错
+    username = email
+    if db.query(User).filter(User.username == username).first():
+        username = f"u_{email}"
+        if db.query(User).filter(User.username == username).first():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="账号名冲突，请联系管理员")
+
+    user = User(
+        username=username,
+        email=email,
+        # 未设置密码时生成随机哈希，兼容 password_hash 非空约束；此类用户用邮箱验证码登录
+        password_hash=hash_password(req.password or secrets.token_urlsafe(24)),
+        nickname=req.nickname or email.split("@")[0],
+        role=settings.SELF_REGISTER_ROLE,
+        is_active=True,
+        created_by=None,
+        recommend_by=recommender.id if recommender else None,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    # 发放新手体验包：仅自助注册触发，失败不阻断注册
+    try:
+        from app.services import billing_service
+        billing_service.grant_register_gift(db, user)
+    except Exception as e:  # noqa: BLE001 赠送异常不影响账号创建
+        db.rollback()
+        logger.warning(f"[GIFT] 注册赠送失败 user_id={user.id}: {e}", exc_info=True)
+
+    return _issue_token(user)
+
+
+@router.post("/login-by-code", response_model=TokenResponse)
+def login_by_code(req: LoginByCodeRequest, db: Session = Depends(get_db)):
+    """邮箱 + 验证码登录"""
+    email = mail_service.normalize_email(req.email)
+    if not mail_service.is_valid_email(email):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邮箱格式不正确")
+    user = _find_by_email(db, email)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该邮箱未注册，请先注册")
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="账号已被禁用")
+
+    ok, err = mail_service.verify_code(db, email, "login", req.code)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err)
+    # 兼容历史账号：仅 username 为邮箱时补齐 email 字段
+    if not user.email:
+        user.email = email
+        db.commit()
+    return _issue_token(user)
 
 
 @router.get("/me", response_model=UserInfo)

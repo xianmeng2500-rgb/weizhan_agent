@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
-from app.models import User, MembershipPlan, Membership, SessionCredit, WalletTransaction
+from app.models import User, MembershipPlan, Membership, SessionCredit, WalletTransaction, SystemConfig
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -216,6 +217,123 @@ def purchase_credits(db: Session, user: User, plan_id: int, quantity: int) -> li
         logger.warning(f"[DIST] 额度购买返佣异常: {e}")
     db.commit()
     return credits
+
+
+# ---------- 自助注册新手体验包（赠送体验会员 + 上线额度） ----------
+
+REGISTER_GIFT_TX_TYPE = "register_gift"
+
+
+def get_register_gift_settings(db: Session) -> tuple[bool, int, int]:
+    """读取注册赠送配置：SystemConfig 优先，settings(.env) 回退。
+
+    返回 (是否启用, 赠送额度次数, 体验会员天数)。
+    """
+    cfg = db.query(SystemConfig).filter(SystemConfig.id == 1).first()
+    enabled = (
+        bool(cfg.register_gift_enabled)
+        if cfg and cfg.register_gift_enabled is not None
+        else settings.REGISTER_GIFT_ENABLED
+    )
+    quantity = (
+        cfg.register_gift_credit_quantity
+        if cfg and cfg.register_gift_credit_quantity is not None
+        else settings.REGISTER_GIFT_CREDIT_QUANTITY
+    )
+    days = (
+        cfg.register_gift_membership_days
+        if cfg and cfg.register_gift_membership_days is not None
+        else settings.REGISTER_GIFT_MEMBERSHIP_DAYS
+    )
+    return enabled, max(0, int(quantity)), max(0, int(days))
+
+
+def _get_or_create_gift_plan(db: Session, days: int) -> MembershipPlan:
+    """获取或创建赠送专用会员套餐（停用状态，不出现在购买页，不可被用户购买）。"""
+    plan = db.query(MembershipPlan).filter(MembershipPlan.plan_type == "trial").first()
+    if not plan:
+        plan = MembershipPlan(
+            name="注册赠送体验会员",
+            plan_type="trial",
+            price=0,
+            duration_days=days,
+            description="自助注册赠送的体验会员，不对外售卖",
+            is_active=False,
+        )
+        db.add(plan)
+        db.flush()
+    return plan
+
+
+def grant_register_gift(db: Session, user: User) -> dict | None:
+    """自助注册成功后发放新手体验包。
+
+    规则：
+    - 赠送 N 天体验会员 + M 个上线额度（额度有效期与购买一致，365 天）；
+    - 记录一条 amount=0 的 register_gift 流水用于审计与幂等，不扣钱包、不触发分销返佣；
+    - 同一用户已有赠送流水则直接跳过，避免重复发放；
+    - 仅自助注册调用，超管后台新建账号不赠送；
+    - 赠送失败由调用方捕获，不阻断注册主流程。
+    """
+    enabled, quantity, days = get_register_gift_settings(db)
+    if not enabled or (quantity <= 0 and days <= 0):
+        return None
+
+    existed = db.query(WalletTransaction).filter(
+        WalletTransaction.user_id == user.id,
+        WalletTransaction.tx_type == REGISTER_GIFT_TX_TYPE,
+    ).first()
+    if existed:
+        return None
+
+    now = utcnow()
+    plan = _get_or_create_gift_plan(db, days) if days > 0 else None
+    membership = None
+    if plan:
+        membership = Membership(
+            user_id=user.id,
+            plan_id=plan.id,
+            start_at=now,
+            end_at=now + timedelta(days=days),
+            status="active",
+        )
+        db.add(membership)
+        db.flush()
+
+    credits: list[SessionCredit] = []
+    if quantity > 0:
+        expire_at = now + timedelta(days=CREDIT_VALID_DAYS)
+        for _ in range(quantity):
+            c = SessionCredit(
+                user_id=user.id,
+                status="unused",
+                expire_at=expire_at,
+            )
+            db.add(c)
+            credits.append(c)
+        db.flush()
+
+    tx = WalletTransaction(
+        user_id=user.id,
+        tx_type=REGISTER_GIFT_TX_TYPE,
+        amount=0,
+        balance_after=user.wallet_balance,
+        plan_id=plan.id if plan else None,
+        membership_id=membership.id if membership else None,
+        session_credit_ids=",".join(str(c.id) for c in credits) or None,
+        remark=f"自助注册赠送：体验会员{days}天 + 上线额度{quantity}次",
+    )
+    db.add(tx)
+    db.flush()
+    for c in credits:
+        c.transaction_id = tx.id
+
+    if membership:
+        refresh_membership_cache(db, user.id)
+    recalc_credit_balance(db, user.id)
+    db.commit()
+    logger.info(f"[GIFT] 注册赠送完成 user_id={user.id} 会员{days}天 额度{quantity}次")
+    return {"membership_days": days, "credit_quantity": quantity}
 
 
 # ---------- AI 生图按张扣费 ----------

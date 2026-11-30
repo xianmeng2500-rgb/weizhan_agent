@@ -18,7 +18,7 @@ from app.routers import billing, admin_billing
 from app.routers import ai_generate
 from app.routers import templates
 from app.routers import distribution
-from app.services import billing_service
+from app.services import billing_service, site_lifecycle
 from app.utils.migrate import ensure_schema
 from app.utils.rate_limit import RateLimitMiddleware
 
@@ -42,6 +42,22 @@ async def _billing_expiry_loop():
         except Exception as e:
             logger.error(f"[BILLING] 过期检查任务异常: {e}", exc_info=True)
         # 每 10 分钟检查一次（额度过期检查逻辑幂等，无需严格按天）
+        await asyncio.sleep(600)
+
+
+async def _site_expiry_loop():
+    """后台定时任务：微站上线满 N 天自动下线（每 10 分钟检查一次）"""
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                expired = site_lifecycle.expire_online_sites(db)
+                if expired:
+                    logger.info(f"[SITE] 到期自动下线微站 {expired} 个")
+            finally:
+                db.close()
+        except Exception as e:
+            logger.error(f"[SITE] 在线时长检查任务异常: {e}", exc_info=True)
         await asyncio.sleep(600)
 
 
@@ -97,6 +113,9 @@ async def lifespan(app: FastAPI):
 
             # 初始化默认计费套餐
             _init_default_plans(db)
+
+            # 已上线但无上线时间的微站：补记倒计时（从本次启动起算，避免发版即下线）
+            site_lifecycle.backfill_online_sites(db)
         finally:
             db.close()
         logger.info("[INFO] 数据库连接成功，所有表已就绪")
@@ -108,10 +127,13 @@ async def lifespan(app: FastAPI):
 
     # 启动计费过期检查后台任务
     expiry_task = asyncio.create_task(_billing_expiry_loop())
+    # 启动微站在线时长倒计时任务
+    site_expiry_task = asyncio.create_task(_site_expiry_loop())
 
     yield
 
     expiry_task.cancel()
+    site_expiry_task.cancel()
 
 
 app = FastAPI(
@@ -134,6 +156,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # 暴露站点关闭标识头，H5 据此整页展示下线提示（跨域时默认读不到自定义头）
+    expose_headers=["X-Site-Closed"],
 )
 
 # 静态文件(本地上传)

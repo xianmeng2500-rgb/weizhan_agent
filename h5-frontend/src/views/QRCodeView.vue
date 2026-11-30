@@ -110,6 +110,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import QRCode from 'qrcode'
 import api from '@/api'
+import { reportBlocked } from '@/composables/useSiteBlocked'
 
 const route = useRoute()
 const router = useRouter()
@@ -200,7 +201,10 @@ async function loadData() {
       showToast('请先登录')
       router.push(`/s/${code}/login`)
     } else if (err.response?.status === 403) {
-      showToast(err.response.data?.detail || '无权限访问')
+      // 403 多为微站已下线/到期，整页展示接口文案；模块级无权限则仅提示
+      if (!reportBlocked(err)) {
+        showToast(err.response.data?.detail || '无权限访问')
+      }
     } else {
       showToast('加载失败，请稍后重试')
     }

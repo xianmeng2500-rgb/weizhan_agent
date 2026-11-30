@@ -1,5 +1,12 @@
 <template>
   <div class="site-list">
+    <!-- 在线时长规则提示 -->
+    <el-alert type="info" show-icon :closable="false" class="rule-alert">
+      <template #title>
+        微站上线后进入 <b>{{ onlineDays }} 天</b> 倒计时，到期将自动下线；到期前可手动下线或重新上线（重新上线会重新计时）。
+      </template>
+    </el-alert>
+
     <!-- 搜索工具栏 -->
     <el-card shadow="never" class="search-card">
       <el-form :inline="true" :model="searchForm" class="search-form">
@@ -54,6 +61,17 @@
         <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)" size="small">{{ statusMap[row.status] }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="自动下线" width="170" align="center">
+          <template #default="{ row }">
+            <template v-if="row.status === 'online' && row.offline_at">
+              <div class="expire-cell" :class="expireClass(row)">
+                <span class="expire-date">{{ formatUtc(row.offline_at) }}</span>
+                <span class="expire-days">剩余 {{ row.remain_days ?? '-' }} 天</span>
+              </div>
+            </template>
+            <span v-else class="expire-none">-</span>
           </template>
         </el-table-column>
         <el-table-column prop="module_count" label="模块数" width="80" align="center" />
@@ -113,6 +131,35 @@ const templateMap: Record<string, string> = { classic: '经典', dark: '暗黑',
 const statusMap: Record<string, string> = { draft: '草稿', online: '在线', offline: '已下线' }
 const statusType = (s: string) => ({ draft: 'info', online: 'success', offline: 'danger' }[s] || 'info')
 
+// 微站在线时长规则（天数），实际值以后端返回为准
+const onlineDays = ref(30)
+
+/** 后端返回的 online_at/offline_at 为 UTC 时间，需按 UTC 解析后再本地化展示 */
+function formatUtc(iso: string) {
+  if (!iso) return '-'
+  const text = /[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso.replace(' ', 'T')}Z`
+  const d = new Date(text)
+  if (Number.isNaN(d.getTime())) return iso
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/** 临近到期配色：<=3 天红色，<=7 天橙色 */
+function expireClass(row: any) {
+  const d = row?.remain_days
+  if (d === null || d === undefined) return ''
+  if (d <= 3) return 'is-danger'
+  if (d <= 7) return 'is-warning'
+  return ''
+}
+
+/** 上线后预计的到期时间（用于上线前提示） */
+function expectedOfflineText() {
+  const d = new Date(Date.now() + onlineDays.value * 86400000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 async function loadData() {
   loading.value = true
   try {
@@ -126,6 +173,9 @@ async function loadData() {
     })
     list.value = res.items
     total.value = res.total
+    // 同步后端配置的在线时长天数
+    const days = Number(res.items?.find((i: any) => i?.online_days)?.online_days)
+    if (Number.isFinite(days) && days > 0) onlineDays.value = days
   } finally {
     loading.value = false
   }
@@ -179,8 +229,24 @@ async function toggleStatus(row: any) {
       // 校验失败不阻塞，交给后端兜底
     }
   }
+  // 上线前明确告知自动下线规则
+  if (newStatus === 'online') {
+    try {
+      await ElMessageBox.confirm(
+        `微站上线后进入 ${onlineDays.value} 天倒计时，到期将自动下线（预计 ${expectedOfflineText()} 自动下线）。到期前手动下线或重新上线均可，重新上线会重新计时。`,
+        '确认上线',
+        { confirmButtonText: '确认上线', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch {
+      return
+    }
+  }
   await api.put(`/sites/${row.id}/status`, { status: newStatus })
-  ElMessage.success(newStatus === 'online' ? '已上线（已消耗 1 个场次额度）' : '已下线')
+  ElMessage.success(
+    newStatus === 'online'
+      ? `已上线（已消耗 1 个场次额度），将于 ${expectedOfflineText()} 自动下线`
+      : '已下线'
+  )
   loadData()
 }
 
@@ -194,6 +260,12 @@ onMounted(loadData)
 </script>
 
 <style scoped>
+.rule-alert {
+  margin-bottom: 16px;
+}
+.rule-alert b {
+  color: var(--el-color-primary);
+}
 .search-card {
   margin-bottom: 16px;
 }
@@ -226,5 +298,28 @@ onMounted(loadData)
 .site-name {
   font-weight: 500;
   color: #303133;
+}
+.expire-cell {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+.expire-date {
+  font-size: 12px;
+  color: #606266;
+}
+.expire-days {
+  font-size: 12px;
+  color: #909399;
+}
+.expire-cell.is-warning .expire-days {
+  color: var(--el-color-warning);
+}
+.expire-cell.is-danger .expire-days {
+  color: var(--el-color-danger);
+  font-weight: 600;
+}
+.expire-none {
+  color: #c0c4cc;
 }
 </style>

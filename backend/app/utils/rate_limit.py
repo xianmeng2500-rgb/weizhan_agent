@@ -84,7 +84,7 @@ _default_limiter = _make_limiter("RATE_LIMIT_DEFAULT_MAX")
 
 def _match_limiter(path: str, method: str) -> SlidingWindowLimiter:
     """按路径+方法匹配限流规则, 命中第一个则返回"""
-    if "/login" in path:
+    if "/login" in path or "/send-code" in path:
         return _login_limiter
     if "wechat-signature" in path:
         return _external_limiter

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import SystemConfig, User
+from app.config import settings
 from app.schemas.system_config import SystemConfigOut, SystemConfigUpdate
 from app.utils.deps import ROLE_SUPER_ADMIN, get_current_admin
 
@@ -50,6 +51,43 @@ def to_out(config: SystemConfig) -> SystemConfigOut:
         max_submissions_per_site=config.max_submissions_per_site or 2000,
         distribution_enabled=bool(config.distribution_enabled),
         rebate_rate=config.rebate_rate if config.rebate_rate is not None else 10,
+        self_register_enabled=(
+            bool(config.self_register_enabled)
+            if config.self_register_enabled is not None
+            else True
+        ),
+        # 新手体验包：DB 优先，未配置时回退 .env
+        register_gift_enabled=(
+            bool(config.register_gift_enabled)
+            if config.register_gift_enabled is not None
+            else settings.REGISTER_GIFT_ENABLED
+        ),
+        register_gift_credit_quantity=(
+            config.register_gift_credit_quantity
+            if config.register_gift_credit_quantity is not None
+            else settings.REGISTER_GIFT_CREDIT_QUANTITY
+        ),
+        register_gift_membership_days=(
+            config.register_gift_membership_days
+            if config.register_gift_membership_days is not None
+            else settings.REGISTER_GIFT_MEMBERSHIP_DAYS
+        ),
+        mail_provider=config.mail_provider or "debug",
+        smtp_host=config.smtp_host or "",
+        smtp_port=config.smtp_port or 465,
+        smtp_user=config.smtp_user or "",
+        smtp_password_configured=bool(config.smtp_password),
+        smtp_from=config.smtp_from or "",
+        smtp_use_ssl=(
+            bool(config.smtp_use_ssl)
+            if config.smtp_use_ssl is not None
+            else True
+        ),
+        mail_debug_expose_code=(
+            bool(config.mail_debug_expose_code)
+            if config.mail_debug_expose_code is not None
+            else True
+        ),
     )
 
 
@@ -95,7 +133,7 @@ def update_system_config(
         config.local_icon_library = json.dumps(data.pop("local_icon_library"), ensure_ascii=False)
 
     # 机密字段传空字符串时视为“不更新”；要清空请在数据库或环境变量中处理。
-    for secret_field in ("wechat_app_secret", "oss_access_key_secret", "ai_api_key"):
+    for secret_field in ("wechat_app_secret", "oss_access_key_secret", "ai_api_key", "smtp_password"):
         if secret_field in data and not data[secret_field]:
             data.pop(secret_field)
 

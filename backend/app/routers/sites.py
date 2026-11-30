@@ -1,6 +1,7 @@
 """微站管理路由"""
 import json
 import logging
+import math
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
@@ -11,6 +12,7 @@ from app.utils.deps import (
     ROLE_SUPER_ADMIN,
 )
 from app.services.billing_service import assert_active_membership, consume_credit_for_site_online
+from app.services import site_lifecycle
 from app.schemas.site import (
     SiteCreate, SiteUpdate, SiteStatusUpdate,
     SiteOut, PaginatedSites,
@@ -83,6 +85,15 @@ def _title_config(site: Site) -> dict | None:
         return None
 
 
+def _remain_days(site: Site) -> int | None:
+    """在线微站剩余天数（向上取整，最少 0）；非在线或未设定到期时间返回 None"""
+    if site.status != "online" or not site.offline_at:
+        return None
+    delta = site.offline_at - site_lifecycle.utcnow()
+    # 向上取整：刚上线显示满 30 天，最后一天显示 1 天，到期后为 0
+    return max(math.ceil(delta.total_seconds() / 86400), 0)
+
+
 def _to_out(site: Site, db: Session) -> SiteOut:
     """转换模型为输出Schema(带统计)"""
     return SiteOut(
@@ -107,6 +118,10 @@ def _to_out(site: Site, db: Session) -> SiteOut:
         need_checkin=site.need_checkin,
         start_time=site.start_time,
         end_time=site.end_time,
+        online_at=site.online_at,
+        offline_at=site.offline_at,
+        online_days=site_lifecycle.online_days(),
+        remain_days=_remain_days(site),
         status=site.status,
         close_message=site.close_message,
         created_by=site.created_by,
@@ -127,6 +142,11 @@ def list_sites(
     current: User = Depends(get_current_admin),
 ):
     """微站列表(分页)"""
+    # 列表前先结算一次到期微站，保证后台看到的状态是最新的
+    try:
+        site_lifecycle.expire_online_sites(db)
+    except Exception as e:  # noqa: BLE001 结算失败不应影响列表查询
+        logger.warning(f"[SITE] 到期结算失败: {e}")
     q = db.query(Site)
     # 非超级管理员仅能看到自己创建的微站
     if current.role != ROLE_SUPER_ADMIN:
@@ -313,6 +333,7 @@ def update_status(
     assert_site_access(site, current)
     if req.status not in ("draft", "online", "offline"):
         raise HTTPException(status_code=400, detail="无效状态")
+    old_status = site.status
     # 商业化(v1.2): 每次上线扣减1个场次额度（super_admin 免费）；下线不退额度
     if req.status == "online" and site.status != "online" and current.role != ROLE_SUPER_ADMIN:
         try:
@@ -323,6 +344,11 @@ def update_status(
                 detail="CREDIT_INSUFFICIENT:场次额度不足，无法上线。请前往会员中心购买（299元/次）",
             )
     site.status = req.status
+    # 在线生命周期: 上线起算倒计时，下线/草稿清空
+    if req.status == "online" and old_status != "online":
+        site_lifecycle.mark_online(site)
+    elif req.status != "online":
+        site_lifecycle.mark_offline(site)
     try:
         db.commit()
         db.refresh(site)

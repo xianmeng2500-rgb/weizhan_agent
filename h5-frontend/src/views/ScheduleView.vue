@@ -87,6 +87,7 @@ import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import api from '@/api'
+import { reportBlocked } from '@/composables/useSiteBlocked'
 
 const route = useRoute()
 const router = useRouter()
@@ -211,6 +212,7 @@ async function loadData() {
     selectedDate.value = pickNearestDate()
     scrollActiveIntoView()
   } catch (err: any) {
+    if (reportBlocked(err)) return
     showToast(err.response?.data?.detail || '加载失败')
   } finally {
     loading.value = false
