@@ -17,7 +17,7 @@ import json
 import os
 import sys
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.database import SessionLocal
 from app.models import (
@@ -749,7 +749,9 @@ def case_annual(db, owner, urls):
 
 def case_store(db, owner, urls):
     """门店会员日：背景图风格 + 福利图 + 常住区域字段 + 定时开关"""
-    now = utcnow()
+    # start_time/end_time 是本地时间语义（前端 datetime picker + public._now()），
+    # 不能用 utcnow()，否则会比北京时间早 8 小时开启/关闭。
+    now = datetime.now()
     site = ensure_site(
         db, owner, "星空咖啡 · 会员日", "demo-store", "default",
         layout="button", kv_image="", background_image=urls["bg_store.png"],

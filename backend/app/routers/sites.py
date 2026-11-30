@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
@@ -334,6 +335,27 @@ def update_status(
     if req.status not in ("draft", "online", "offline"):
         raise HTTPException(status_code=400, detail="无效状态")
     old_status = site.status
+    # 上线前置校验：开放时间窗口不覆盖当前时刻时，即使状态为 online，
+    # H5 仍会被 public._check_site_status 拦截（「活动已结束」/「尚未开启」）。
+    # 必须放在扣减场次额度之前，避免扣了 299 元/次却得到一个打不开的微站。
+    if req.status == "online":
+        now = datetime.now()  # start_time/end_time 存本地时间，与 public._now() 一致
+        if site.end_time and now > site.end_time:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"关闭时间（{site.end_time:%Y-%m-%d %H:%M}）已过，上线后 H5 仍会提示「活动已结束」。"
+                    "请先在站点设置中清空或延长「关闭时间」再上线。"
+                ),
+            )
+        if site.start_time and now < site.start_time:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"开启时间（{site.start_time:%Y-%m-%d %H:%M}）尚未到达，上线后 H5 会提示「微站尚未开启」。"
+                    "请调整「开启时间」后再上线。"
+                ),
+            )
     # 商业化(v1.2): 每次上线扣减1个场次额度（super_admin 免费）；下线不退额度
     if req.status == "online" and site.status != "online" and current.role != ROLE_SUPER_ADMIN:
         try:

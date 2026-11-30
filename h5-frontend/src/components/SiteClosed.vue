@@ -10,6 +10,7 @@
       </div>
       <h2 class="closed-title">{{ title }}</h2>
       <p class="closed-message">{{ message }}</p>
+      <button class="closed-retry" type="button" @click="reload">重新加载</button>
       <p class="closed-hint">如需继续访问，请联系主办方</p>
     </div>
   </div>
@@ -41,6 +42,10 @@ const DEFAULT_MESSAGE: Record<string, string> = {
 
 const title = computed(() => DEFAULT_TITLE[props.kind] || DEFAULT_TITLE.closed)
 const message = computed(() => props.message || DEFAULT_MESSAGE[props.kind] || DEFAULT_MESSAGE.closed)
+
+function reload() {
+  window.location.reload()
+}
 </script>
 
 <style scoped>
@@ -103,6 +108,17 @@ const message = computed(() => props.message || DEFAULT_MESSAGE[props.kind] || D
   white-space: pre-wrap;
 }
 
+.closed-retry {
+  margin: 18px 0 0;
+  padding: 9px 22px;
+  font-size: 13px;
+  color: #409eff;
+  background: #ecf5ff;
+  border: 1px solid #b3d8ff;
+  border-radius: 20px;
+  cursor: pointer;
+}
+.closed-retry:active { opacity: 0.8; }
 .closed-hint {
   margin: 14px 0 0;
   font-size: 12px;

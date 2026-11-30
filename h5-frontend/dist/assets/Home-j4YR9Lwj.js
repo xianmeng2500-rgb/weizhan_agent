@@ -1,0 +1,1 @@
+import"./base-DqMM3FTn.js";import{E as o}from"./index-CxqvaGQn.js";import{_ as t,a as c,c as s,f as a}from"./index-DuTS-BSg.js";import"./use-id-BcDJdrdE.js";const r={},n={class:"home"};function _(m,p){const e=o;return c(),s("div",n,[a(e,{description:"请扫描二维码或通过链接访问微站"})])}const h=t(r,[["render",_],["__scopeId","data-v-ef83080a"]]);export{h as default};

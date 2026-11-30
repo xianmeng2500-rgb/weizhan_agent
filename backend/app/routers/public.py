@@ -115,7 +115,15 @@ def _site_closed(status_code: int, detail: str) -> HTTPException:
     带 X-Site-Closed 响应头：H5 据此整页展示提示文案，而不是只弹 toast 留白页。
     与「无权访问此模块」「账号已被禁用」等局部 403 区分开。
     """
-    return HTTPException(status_code=status_code, detail=detail, headers={"X-Site-Closed": "1"})
+    return HTTPException(
+        status_code=status_code,
+        detail=detail,
+        headers={
+            "X-Site-Closed": "1",
+            # 禁止缓存关闭/到期响应：微信内置浏览器可能缓存 403，导致后台上线后 H5 仍显示旧提示
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+    )
 
 
 def _check_site_status(site: Site, db: Session | None = None) -> None:
@@ -139,7 +147,8 @@ def _check_site_status(site: Site, db: Session | None = None) -> None:
     if site.start_time and now < site.start_time:
         raise _site_closed(403, "微站尚未开启")
     if site.end_time and now > site.end_time:
-        raise _site_closed(403, site.close_message or "微站已关闭")
+        # 与「手动下线」区分：开放时间结束 ≠ 微站已关闭，否则上线后仍显示「微站已关闭」造成误判
+        raise _site_closed(403, "活动已结束（开放时间已过），请联系主办方调整关闭时间")
 
 
 @router.get("/runtime-config")
