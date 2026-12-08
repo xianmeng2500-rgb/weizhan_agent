@@ -13,7 +13,7 @@
         <div class="component-grid">
           <el-tooltip
             v-for="c in getFieldsByCategory(cat.key)"
-            :key="c.type + c.label"
+            :key="c.key"
             :content="c.label"
             placement="top"
             :show-after="500"
@@ -21,8 +21,8 @@
             <div
               class="component-item"
               draggable="true"
-              @dragstart="$emit('drag-start', $event, c.type)"
-              @click="$emit('add-field', c.type, c.label)"
+              @dragstart="$emit('drag-start', $event, c.key)"
+              @click="$emit('add-field', c.key, c.label)"
             >
               <el-icon :size="18"><component :is="c.icon" /></el-icon>
               <span class="component-label">{{ c.label }}</span>

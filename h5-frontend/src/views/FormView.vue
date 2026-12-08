@@ -247,9 +247,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showToast, showSuccessToast } from 'vant'
+import { showToast } from 'vant'
 import api from '@/api'
 import { reportBlocked } from '@/composables/useSiteBlocked'
 import { areaList } from '@vant/area-data'
@@ -575,7 +575,7 @@ async function onSubmit() {
         submitter_name: submitterName,
         submitter_phone: submitterPhone,
       })
-      showSuccessToast('修改成功')
+      // 成功页本身就是整页确认，不再叠加 toast（toast 默认居中，会压在成功卡片上）
       successTitle.value = '修改成功'
       successDesc.value = '您的报名信息已成功更新！'
     } else {
@@ -584,7 +584,6 @@ async function onSubmit() {
         submitter_name: submitterName,
         submitter_phone: submitterPhone,
       })
-      showSuccessToast('提交成功')
       successTitle.value = '提交成功'
       successDesc.value = '感谢您的报名，信息已成功提交！'
     }
@@ -652,6 +651,12 @@ async function loadModule() {
   }
 }
 
+// 切到成功页时把页面滚回顶部：
+// 表单页通常很长，用户提交时处在滚动状态，若沿用旧滚动位置，成功卡片上沿会被视口顶部裁掉
+watch(successVisible, (v) => {
+  if (v) nextTick(() => window.scrollTo({ top: 0, left: 0, behavior: 'auto' }))
+})
+
 onMounted(loadModule)
 </script>
 
@@ -681,6 +686,8 @@ onMounted(loadModule)
 
 .form-page {
   min-height: 100vh;
+  /* 移动端地址栏/工具栏可伸缩时 100vh 大于可视高度，会产生多余滚动，用 dvh 修正 */
+  min-height: 100dvh;
   background: #f5f6fa;
 }
 
@@ -1126,11 +1133,14 @@ onMounted(loadModule)
 
 /* ===== 提交成功页 ===== */
 .success-page {
-  min-height: calc(100vh - 46px);
+  /* 导航栏用 Vant 的变量取值，避免硬编码 46px 与实际高度不一致 */
+  --nav-h: var(--van-nav-bar-height, 46px);
+  min-height: calc(100vh - var(--nav-h));
+  min-height: calc(100dvh - var(--nav-h));
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 24px 24px calc(24px + env(safe-area-inset-bottom));
 }
 .success-card {
   width: 100%;

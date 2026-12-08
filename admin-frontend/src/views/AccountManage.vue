@@ -69,11 +69,25 @@
     </el-card>
 
     <!-- 导入弹窗 -->
-    <el-dialog v-model="importVisible" title="批量导入账号" width="600px">
+    <el-dialog v-model="importVisible" title="批量导入账号" width="600px" @close="resetImportDialog">
       <el-alert type="info" :closable="false" style="margin-bottom: 16px">
         <div v-html="importGuide"></div>
       </el-alert>
-      <el-input v-model="importText" type="textarea" :rows="10" placeholder="请按格式粘贴账号数据" />
+      <div class="import-upload">
+        <input
+          ref="fileInputRef"
+          type="file"
+          accept=".csv,.txt"
+          style="display: none"
+          @change="onImportFileChange"
+        />
+        <el-button :icon="Upload" @click="pickImportFile">上传 CSV 文件</el-button>
+        <span v-if="importFileName" class="import-file-name">已读取：{{ importFileName }}</span>
+        <div class="form-tip">
+          支持 .csv / .txt（UTF-8 编码）；上传后内容自动填入下方文本框，确认无误再点「导入」。也可先下载模板填写后上传。
+        </div>
+      </div>
+      <el-input v-model="importText" type="textarea" :rows="10" placeholder="请按格式粘贴账号数据，或上传 CSV 文件" />
       <template #footer>
         <el-button @click="importVisible = false">取消</el-button>
         <el-button type="primary" :loading="importing" @click="doImport">导入</el-button>
@@ -148,6 +162,8 @@ const requirePassword = ref(true)
 const importVisible = ref(false)
 const importText = ref('')
 const importing = ref(false)
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const importFileName = ref('')
 
 const formVisible = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
@@ -232,6 +248,69 @@ async function loadSiteConfig() {
     : [{ key: 'username', display_name: '账号', type: 'text' }]
 }
 
+/** 解析一行 CSV：支持双引号包裹、字段内逗号与转义双引号 */
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = []
+  let cur = ''
+  let inQuotes = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++ }
+      else inQuotes = !inQuotes
+    } else if (ch === ',' && !inQuotes) {
+      cells.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  cells.push(cur.trim())
+  return cells
+}
+
+function pickImportFile() {
+  fileInputRef.value?.click()
+}
+
+async function onImportFileChange(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  const ext = (file.name.split('.').pop() || '').toLowerCase()
+  if (!['csv', 'txt'].includes(ext)) {
+    ElMessage.warning('仅支持 .csv / .txt 文件')
+    input.value = ''
+    return
+  }
+  try {
+    const text = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(new Error('read failed'))
+      reader.readAsText(file, 'UTF-8')
+    })
+    // 去掉 UTF-8 BOM、统一换行符；模板示例行以 # 开头，导入时会被跳过
+    importText.value = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+    importFileName.value = file.name
+    if (importText.value.includes('\uFFFD')) {
+      ElMessage.warning('文件内容疑似非 UTF-8 编码，请另存为 UTF-8 编码的 CSV 后再上传')
+    } else {
+      ElMessage.success(`已读取 ${file.name}，请确认内容后点击「导入」`)
+    }
+  } catch {
+    ElMessage.error('文件读取失败，请重试')
+  } finally {
+    input.value = '' // 允许重复选择同一个文件
+  }
+}
+
+function resetImportDialog() {
+  importText.value = ''
+  importFileName.value = ''
+  if (fileInputRef.value) fileInputRef.value.value = ''
+}
+
 function exportTemplate() {
   const headers: string[] = loginFields.value.map((f) => f.display_name)
   const sampleValues: string[] = loginFields.value.map((f) => {
@@ -245,7 +324,8 @@ function exportTemplate() {
   const sampleParts = [...sampleValues]
   if (requirePassword.value) sampleParts.push('pass123')
   sampleParts.push('张三')
-  const content = headerParts.join(',') + '\n' + sampleParts.join(',')
+  // 示例行以 # 开头，上传模板时会被 doImport 跳过，避免把示例当成真实账号导入
+  const content = headerParts.join(',') + '\n# 示例：' + sampleParts.join(',') + '\n'
   const blob = new Blob(['\ufeff' + content], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -259,9 +339,18 @@ async function doImport() {
   if (!importText.value.trim()) { ElMessage.warning('请输入账号数据'); return }
   importing.value = true
   try {
-    const lines = importText.value.trim().split('\n').filter((l) => l.trim() && !l.includes(loginFields.value[0]?.display_name || '账号'))
+    const headerName = loginFields.value[0]?.display_name || '账号'
+    const lines = importText.value
+      .replace(/^\uFEFF/, '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => {
+        if (!l || l.startsWith('#')) return false // 空行、模板示例/注释行
+        const first = parseCsvLine(l)[0] || ''
+        return first !== headerName && first !== '账号' // 精确跳过表头，不误伤含表头字样的数据行
+      })
     const accounts = lines.map((line) => {
-      const parts = line.split(',').map((s) => s.trim())
+      const parts = parseCsvLine(line)
       const item: any = { username: parts[0] || '' }
       // 密码列位置: 登录字段数之后（如果启用密码）
       const passwordIdx = loginFields.value.length
@@ -273,12 +362,12 @@ async function doImport() {
       if (parts.length > nicknameIdx) {
         item.nickname = parts[nicknameIdx] || null
       }
-      // 处理各登录字段
+      // 处理全部登录字段：第一列的值既作为 username，也必须写入对应的 phone/custom 字段，
+      // 否则 H5 按手机号或自定义字段登录时匹配不到该账号
       loginFields.value.forEach((field, idx) => {
-        if (idx === 0) return // username 已处理
         const val = parts[idx]
-        if (field.key === 'phone') {
-          item.phone = val || null
+        if (field.key === 'phone' && val) {
+          item.phone = val
         } else if (field.key === 'custom' && val) {
           if (!item.custom_fields) item.custom_fields = {}
           item.custom_fields[field.custom_key || field.key] = val
@@ -301,6 +390,10 @@ async function doImport() {
 
 function resetForm() {
   formData.id = 0
+  // 显式清空 username：站点若只配置「手机号」登录，该字段不会出现在 loginFields 里，
+  // 不清空会残留上次编辑的值，导致新增时误报「账号已存在」
+  formData.username = ''
+  formData.phone = ''
   formData.password = ''
   formData.nickname = ''
   formData.is_active = true
@@ -338,19 +431,28 @@ async function saveForm() {
   saving.value = true
   try {
     if (formMode.value === 'create') {
-      // 新增
-      const data: any = { username: formData.username }
+      // 站点未配置 username 登录字段（如仅手机号登录）时，用第一个登录字段的值
+      // 作为后端唯一标识 username，避免传空串命中历史空账号而误报「账号已存在」
+      const firstField = loginFields.value[0]
+      const firstValue = firstField ? String(formData[firstField.key] || '').trim() : ''
+      const username = String(formData.username || '').trim() || firstValue
+      if (!username) {
+        ElMessage.warning(`请输入${firstField?.display_name || '账号'}`)
+        return
+      }
+      const data: any = { username }
       // 需要密码时才传密码
       if (requirePassword.value) data.password = formData.password
       if (formData.nickname) data.nickname = formData.nickname
       data.is_active = formData.is_active
-      // 处理各登录字段
+      // 处理全部登录字段（含第一个：手机号列本身也要写入 phone，否则 H5 按手机号登录匹配不到）
       const customFields: Record<string, string> = {}
       loginFields.value.forEach((field) => {
-        if (field.key === 'phone' && formData.phone) {
-          data.phone = formData.phone
-        } else if (field.key === 'custom' && formData[field.key]) {
-          customFields[field.custom_key || field.key] = formData[field.key]
+        const val = formData[field.key]
+        if (field.key === 'phone' && val) {
+          data.phone = val
+        } else if (field.key === 'custom' && val) {
+          customFields[field.custom_key || field.key] = val
         }
       })
       if (Object.keys(customFields).length) data.custom_fields = customFields
@@ -359,8 +461,11 @@ async function saveForm() {
     } else {
       // 编辑
       const data: any = {}
-      // username 可修改（如果不是固定不可改）
-      if (formData.username) data.username = formData.username
+      // 仅当站点配置了 username 登录字段时才提交 username；
+      // 否则表单里没有该输入框，残留值提交后会触发「账号已存在」误报
+      if (loginFields.value.some((f) => f.key === 'username') && formData.username) {
+        data.username = formData.username
+      }
       if (requirePassword.value && formData.password) data.password = formData.password
       data.nickname = formData.nickname || null
       data.is_active = formData.is_active
@@ -427,5 +532,23 @@ onMounted(() => {
 }
 .search-form {
   margin-bottom: 8px;
+}
+.import-upload {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.import-file-name {
+  font-size: 12px;
+  color: #67c23a;
+}
+.import-upload .form-tip {
+  width: 100%;
+  margin: 0;
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.5;
 }
 </style>

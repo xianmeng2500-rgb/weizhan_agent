@@ -94,16 +94,20 @@ def create_account(
             status_code=400,
             detail=f"该微站登录账号数量已达上限（{max_accounts}），无法继续创建",
         )
+    # username 为账号唯一标识，禁止空串：空串会命中历史空账号，误报「账号已存在」
+    username = (req.username or "").strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="账号不能为空")
     # 校验 username 唯一性
     existing = db.query(SiteAccount).filter(
         SiteAccount.site_id == site_id,
-        SiteAccount.username == req.username,
+        SiteAccount.username == username,
     ).first()
     if existing:
         raise HTTPException(status_code=400, detail="账号已存在")
     acc = SiteAccount(
         site_id=site_id,
-        username=req.username,
+        username=username,
         password_hash=hash_password(req.password) if req.password else "",
         nickname=req.nickname,
         phone=req.phone,
@@ -137,9 +141,12 @@ def import_accounts(
     seen = set()
     to_create = 0
     for item in req.accounts:
-        if item.username not in existing_usernames and item.username not in seen:
+        username = (item.username or "").strip()
+        if not username:
+            continue  # 空账号标识不参与创建与上限计算
+        if username not in existing_usernames and username not in seen:
             to_create += 1
-        seen.add(item.username)
+        seen.add(username)
     if len(existing_usernames) + to_create > max_accounts:
         remaining = max_accounts - len(existing_usernames)
         raise HTTPException(
@@ -150,9 +157,13 @@ def import_accounts(
     skipped = 0
     try:
         for item in req.accounts:
+            username = (item.username or "").strip()
+            if not username:
+                skipped += 1
+                continue
             existing = db.query(SiteAccount).filter(
                 SiteAccount.site_id == site_id,
-                SiteAccount.username == item.username,
+                SiteAccount.username == username,
             ).first()
             if existing:
                 # 已存在则更新密码
@@ -168,7 +179,7 @@ def import_accounts(
             else:
                 acc = SiteAccount(
                     site_id=site_id,
-                    username=item.username,
+                    username=username,
                     password_hash=hash_password(item.password) if item.password else "",
                     nickname=item.nickname,
                     phone=item.phone,
@@ -199,15 +210,16 @@ def update_account(
     ).first()
     if not acc:
         raise HTTPException(status_code=404, detail="账号不存在")
-    if req.username is not None and req.username != acc.username:
-        # 校验新 username 唯一性
+    new_username = (req.username or "").strip()
+    if new_username and new_username != acc.username:
+        # 校验新 username 唯一性（空串视为不修改，避免命中历史空账号误报）
         dup = db.query(SiteAccount).filter(
             SiteAccount.site_id == site_id,
-            SiteAccount.username == req.username,
+            SiteAccount.username == new_username,
         ).first()
         if dup:
             raise HTTPException(status_code=400, detail="账号已存在")
-        acc.username = req.username
+        acc.username = new_username
     if req.password:
         acc.password_hash = hash_password(req.password)
     if req.nickname is not None:

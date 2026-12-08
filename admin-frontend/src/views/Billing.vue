@@ -228,6 +228,7 @@ function openCreditDialog() {
 }
 
 async function confirmPurchaseMembership() {
+  if (purchasing.value) return // 防止快速双击导致重复提交
   if (!selectedMembershipPlan.value) {
     ElMessage.warning('请选择套餐')
     return
@@ -239,17 +240,15 @@ async function confirmPurchaseMembership() {
     membershipDialog.value = false
     await loadWallet()
     await loadTransactions()
-  } catch (e: any) {
-    const detail = e?.response?.data?.detail || ''
-    if (String(detail).startsWith('INSUFFICIENT_BALANCE')) {
-      ElMessage.error(detail.split(':')[1] || '余额不足，请联系管理员充值')
-    }
+  } catch {
+    // 错误提示（含余额不足）由全局响应拦截器统一展示，此处不再重复弹出
   } finally {
     purchasing.value = false
   }
 }
 
 async function confirmPurchaseCredits() {
+  if (purchasing.value) return // 防止快速双击导致重复提交
   if (!creditPlan.value) {
     ElMessage.warning('暂无可购买的额度套餐')
     return
@@ -261,11 +260,8 @@ async function confirmPurchaseCredits() {
     creditDialog.value = false
     await loadWallet()
     await loadTransactions()
-  } catch (e: any) {
-    const detail = e?.response?.data?.detail || ''
-    if (String(detail).startsWith('INSUFFICIENT_BALANCE')) {
-      ElMessage.error(detail.split(':')[1] || '余额不足，请联系管理员充值')
-    }
+  } catch {
+    // 错误提示（含余额不足）由全局响应拦截器统一展示，此处不再重复弹出
   } finally {
     purchasing.value = false
   }

@@ -83,7 +83,17 @@
                           </div>
                         </template>
                       </el-input>
-                      <div class="hint">访问链接: {{ accessUrl }}</div>
+                      <div class="hint access-url-hint">
+                        <span class="access-url-text">访问链接: {{ accessUrl }}</span>
+                        <el-button
+                          link
+                          type="primary"
+                          size="small"
+                          :icon="CopyDocument"
+                          :disabled="!form.code"
+                          @click="copyAccessUrl"
+                        >复制</el-button>
+                      </div>
                       <div v-if="isCodeLocked" class="hint code-lock-hint">微站已上线，访问码已锁定，避免已分享的链接失效。</div>
                     </el-form-item>
                   </el-form>
@@ -291,7 +301,7 @@
                         <span class="inline-hint" style="color: #999; font-size: 12px">关闭后用户输入账号即可登录</span>
                       </el-form-item>
                       <el-form-item label="签到系统">
-                        <el-switch v-model="form.need_checkin" @change="markDirty" />
+                        <el-switch v-model="form.need_checkin" @change="onNeedCheckinChange" />
                         <span class="inline-hint" style="color: #999; font-size: 12px">开启后可在模块中添加「我的二维码」</span>
                       </el-form-item>
                       <el-form-item label="登录方式">
@@ -1066,6 +1076,7 @@ import { ElMessage } from 'element-plus'
 import {
   Plus, Rank, Grid, Tickets, Document, Brush,
   Setting, Edit, Share, Service, User, Lock, Phone, MagicStick, EditPen,
+  CopyDocument,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/store/auth'
 import api from '@/api'
@@ -1075,6 +1086,8 @@ import AiGenerateDialog from '@/components/AiGenerateDialog.vue'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+// 与母级工作台共享签到开关：勾选后模块管理立即出现「我的二维码」，无需刷新页面
+const workspaceNeedCheckin = inject('workspaceNeedCheckin', ref(false))
 
 const isEdit = computed(() => !!route.params.id)
 const uploadHeaders = computed(() => ({ Authorization: `Bearer ${auth.token}` }))
@@ -1090,6 +1103,38 @@ const previewUrl = computed(() => (isEdit.value ? accessUrl.value : '#'))
 const qrCodeUrl = computed(() => form.code
   ? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=12&data=${encodeURIComponent(accessUrl.value)}`
   : '')
+
+/** 读取系统配置的 H5 对外访问域名；新建与编辑模式都需要，避免访问链接回退到 localhost */
+async function loadH5Domain() {
+  try {
+    const cfg: any = await api.get('/system-config/runtime')
+    h5Domain.value = cfg?.h5_domain || ''
+  } catch {
+    h5Domain.value = ''
+  }
+}
+
+/** 复制访问链接：优先 Clipboard API，非安全上下文降级到 execCommand */
+async function copyAccessUrl() {
+  if (!form.code) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(accessUrl.value)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = accessUrl.value
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    ElMessage.success('访问链接已复制')
+  } catch {
+    ElMessage.error('复制失败，请手动选中复制')
+  }
+}
 
 const saving = ref(false)
 const isDirty = ref(false)
@@ -1686,6 +1731,12 @@ function markDirty() {
   isDirty.value = true
 }
 
+// 签到开关：标记未保存的同时同步给工作台，模块管理无需刷新即可显示「我的二维码」
+function onNeedCheckinChange(val: string | number | boolean) {
+  markDirty()
+  workspaceNeedCheckin.value = Boolean(val)
+}
+
 // --- 登录字段配置 ---
 function addLoginField() {
   form.login_fields_config.push({
@@ -1861,6 +1912,8 @@ async function handleSave() {
 
       ElMessage.success('保存成功')
       isDirty.value = false
+      // 保存后以服务端为准回写共享状态，保证模块管理里的选项与站点配置一致
+      workspaceNeedCheckin.value = form.need_checkin
     } else {
       // 从模板创建: 携带模板ID，后端自动创建预置模块
       const templateId = Number(route.query.template_id)
@@ -1875,13 +1928,14 @@ async function handleSave() {
 }
 
 onMounted(async () => {
+  // 新建与编辑模式都加载 H5 对外域名，保证访问链接/二维码/预览使用系统配置值
+  const runtimePromise = loadH5Domain()
   if (isEdit.value) {
     const siteId = route.params.id as string
-    const [res, systemConfig]: any[] = await Promise.all([
+    const [res]: any[] = await Promise.all([
       api.get(`/sites/${siteId}`),
-      api.get('/system-config/runtime').catch(() => ({ h5_domain: '' })), 
+      runtimePromise,
     ])
-    h5Domain.value = systemConfig.h5_domain || ''
     siteStatus.value = res.status || 'draft'
     Object.assign(form, {
       name: res.name || '',
@@ -1932,6 +1986,8 @@ onMounted(async () => {
       end_time: res.end_time || '',
       close_message: res.close_message || '',
     })
+    // 初始化共享状态，避免模块管理组件缓存导致开关与站点配置不一致
+    workspaceNeedCheckin.value = form.need_checkin
     await loadModules()
   } else {
     // 创建模式: 从模板预填外观配置（预置模块由后端在保存时按 template_id 自动创建）
@@ -2152,6 +2208,15 @@ defineExpose({
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+.access-url-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.access-url-text { flex: 1; min-width: 0; }
+.access-url-hint .el-button { flex-shrink: 0; }
 
 /* 登录字段配置 */
 .login-fields-config {

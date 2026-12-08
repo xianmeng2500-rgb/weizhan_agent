@@ -68,6 +68,8 @@ const siteStatus = ref('draft')
 const h5Domain = ref('')
 const siteCode = ref('')
 const needLogin = ref(false)
+// 工作台级共享状态：可视化编辑勾选「签到系统」后立即同步给模块管理，无需刷新
+const needCheckin = ref(false)
 const editorRef = ref()
 
 const activeTab = ref('editor')
@@ -107,6 +109,8 @@ provide('switchWorkspaceTab', (tab: string) => {
 
 // 也提供 siteStatus 给 SiteEdit 读取
 provide('workspaceSiteStatus', siteStatus)
+// 提供签到开关状态：SiteEdit 修改、ModuleManage 读取，避免组件缓存导致状态不同步
+provide('workspaceNeedCheckin', needCheckin)
 
 function switchTab(tab: string) {
   activeTab.value = tab
@@ -127,6 +131,7 @@ async function loadSiteInfo() {
     siteCode.value = res.code || ''
     h5Domain.value = systemConfig.h5_domain || ''
     needLogin.value = res.need_login || false
+    needCheckin.value = res.need_checkin || false
   } catch {
     ElMessage.error('加载站点信息失败')
   }

@@ -253,7 +253,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, shallowRef, onBeforeUnmount } from 'vue'
+import { ref, reactive, shallowRef, onBeforeUnmount, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { EditPen, Grid, Plus, Calendar, PictureFilled, Files } from '@element-plus/icons-vue'
@@ -283,7 +283,8 @@ const fileAttachmentEditorVisible = ref(false)
 const scheduleEditorRef = ref()
 const qrcodeEditorRef = ref()
 const fileAttachmentEditorRef = ref()
-const needCheckin = ref(false)
+// 与 SiteWorkspace 共享：可视化编辑切换签到开关后立即生效，无需刷新页面
+const needCheckin = inject('workspaceNeedCheckin', ref(false))
 
 // wangEditor
 const editorRef = shallowRef()
@@ -338,12 +339,10 @@ function formatTime(t: string) {
 async function loadData() {
   loading.value = true
   try {
-    const [res, siteInfo]: any[] = await Promise.all([
-      api.get(`/sites/${siteId}/modules`),
-      api.get(`/sites/${siteId}`),
-    ])
+    const res: any = await api.get(`/sites/${siteId}/modules`)
     list.value = res
-    needCheckin.value = siteInfo.need_checkin || false
+    // 签到开关由 SiteWorkspace 的 workspaceNeedCheckin 统一维护：
+    // 这里不再回读站点配置，避免把可视化编辑里尚未保存的勾选覆盖回旧值
   } finally {
     loading.value = false
   }

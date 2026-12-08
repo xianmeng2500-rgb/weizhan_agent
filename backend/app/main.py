@@ -83,6 +83,21 @@ async def lifespan(app: FastAPI):
     upload_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), settings.UPLOAD_DIR)
     os.makedirs(upload_dir, exist_ok=True)
 
+    # 依赖自检：以下包均在 requirements.txt 中声明，早期部署环境可能只装了部分
+    # （AI 生图所需的 Pillow / dashscope 是后续版本新增的依赖）
+    missing_deps = []
+    for mod in ("PIL", "dashscope", "oss2", "pymysql", "sqlalchemy", "jose", "bcrypt", "multipart"):
+        try:
+            __import__(mod)
+        except ImportError:
+            missing_deps.append(mod)
+    if missing_deps:
+        logger.warning(
+            "[WARNING] 以下依赖未安装：%s；相关功能将不可用。"
+            "请在部署环境执行 pip install -r requirements.txt 后重启服务",
+            ", ".join(missing_deps),
+        )
+
     # 尝试连接数据库并初始化
     try:
         # 创建所有表

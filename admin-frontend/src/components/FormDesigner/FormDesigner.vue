@@ -164,6 +164,18 @@ watch(() => config.value.fields, () => {
     if (['radio', 'checkbox', 'select'].includes(f.type) && !Array.isArray(f.options)) {
       f.options = []
     }
+    // 兼容历史数据：早期「性别」组件（注册表 key=gender）误用了单选项的默认值，
+    // 仅在选项仍是默认「选项1/选项2」时纠正为男/女，不影响用户已自定义的选项
+    if (
+      f.type === 'radio' &&
+      f.title === '性别' &&
+      Array.isArray(f.options) &&
+      f.options.length === 2 &&
+      f.options[0] === '选项1' &&
+      f.options[1] === '选项2'
+    ) {
+      f.options = ['男', '女']
+    }
     // 确保交通信息字段有正确的 props 结构
     if (f.type === 'transport_info' && !f.props) {
       f.props = {
@@ -175,7 +187,7 @@ watch(() => config.value.fields, () => {
       }
     }
   })
-}, { deep: true })
+}, { deep: true, immediate: true })
 </script>
 
 <style scoped>

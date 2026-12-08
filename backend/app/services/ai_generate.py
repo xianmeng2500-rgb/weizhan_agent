@@ -3,13 +3,12 @@
 - 配置读取：SystemConfig 表优先，环境变量(.env)作为回退
 - 文生图：默认 wan2.2-t2i-flash（可在管理员配置中修改）
 - 图生图（带参考图）：wan2.5-i2i-preview
-- 参考图支持 OSS 公网 URL，本地存储的 /static 路径会自动转为 base64 data URI
+- 参考图支持 OSS 公网 URL 与本地 /static 路径；统一预检尺寸后传公网 URL
+  （wan2.5-i2i-preview 的 images 参数按 URL 校验，传 base64 data URI 会报 url error）
 - 生成结果 URL 为 DashScope 临时地址，下载后转存到 OSS/本地，返回持久地址
 """
-import base64
 import io
 import math
-import mimetypes
 import os
 import urllib.request
 from http import HTTPStatus
@@ -84,6 +83,24 @@ def ai_is_configured() -> bool:
     return bool(get_ai_config()["api_key"])
 
 
+def _load_pil_image_module():
+    """按需导入 Pillow 的 Image 模块（文生图本身不依赖它，故不做模块级硬导入）。
+
+    部署环境漏装依赖时给出可执行的修复指引，避免只暴露模糊的 "No module named 'PIL'"。
+    """
+    try:
+        from PIL import Image
+        return Image
+    except ImportError as e:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "服务端缺少 Pillow 依赖（AI 生图需要它做参考图预检与结果缩放），"
+                "请在部署环境执行 pip install -r requirements.txt 后重启服务"
+            ),
+        ) from e
+
+
 def _ensure_reference_size(content: bytes) -> tuple[bytes, bool]:
     """校验参考图尺寸是否满足模型输入约束 [384, 5000]；不满足则按比例缩放（保持宽高比）。
 
@@ -91,7 +108,7 @@ def _ensure_reference_size(content: bytes) -> tuple[bytes, bool]:
         (处理后的图片字节, 是否发生了缩放)
     """
     try:
-        from PIL import Image
+        Image = _load_pil_image_module()
 
         img = Image.open(io.BytesIO(content))
         w, h = img.size
@@ -131,9 +148,15 @@ def _ensure_reference_size(content: bytes) -> tuple[bytes, bool]:
 
 
 def _resolve_reference_image(reference_image_url: str) -> str:
-    """参考图处理：获取图片字节 → 校验/缩放输入尺寸（保持宽高比）→ 转 base64 data URI。
+    """参考图处理：获取图片字节 → 校验/缩放输入尺寸（保持宽高比）→ 返回公网可访问 URL。
 
-    wan2.5-i2i-preview 要求输入图单边在 [384, 5000]，用户上传的小图标（如 100x100）
+    wan2.5-i2i-preview 的 images 参数按 URL 校验：官方 ImageSynthesis 示例只接受
+    http(s) 图片地址，传 base64 data URI 会被服务端判为 "url error"（2026-12-08 线上故障）。
+    因此这里统一返回 URL：
+    - 原图已是公网 URL 且尺寸合规：直接复用，零额外上传
+    - 本地 /static 文件或需要缩放：转存后返回新的公网 URL（依赖 OSS 已配置）
+
+    wan2.5-i2i-preview 还要求输入图单边在 [384, 5000]，用户上传的小图标（如 100x100）
     低于下限会导致任务直接 FAILED，此处统一预检并按比例放大到合规尺寸。
     """
     if reference_image_url.startswith("/static/uploads/"):
@@ -147,21 +170,31 @@ def _resolve_reference_image(reference_image_url: str) -> str:
         if not os.path.exists(path):
             raise HTTPException(status_code=400, detail="参考图文件不存在")
 
-        mime_type, _ = mimetypes.guess_type(path)
+        ext = os.path.splitext(path)[1].lstrip(".").lower() or "png"
         with open(path, "rb") as f:
             content = f.read()
+        public_url = None
     else:
         # OSS 公网 URL：下载字节，保证能统一预检输入尺寸
         content = _download_bytes(reference_image_url, desc="参考图")
-        mime_type, _ = mimetypes.guess_type(reference_image_url.split("?")[0])
+        ext = os.path.splitext(reference_image_url.split("?")[0])[1].lstrip(".").lower() or "png"
+        public_url = reference_image_url
 
     content, resized = _ensure_reference_size(content)
-    if resized:
-        mime_type = "image/png"  # 缩放后统一为 PNG
-    if not mime_type or not mime_type.startswith("image/"):
-        mime_type = "image/png"
-    encoded = base64.b64encode(content).decode("utf-8")
-    return f"data:{mime_type};base64,{encoded}"
+    if not resized and public_url:
+        return public_url
+
+    # 缩放后的图（或本地文件）没有公网地址，转存换取模型可访问的 URL
+    new_url = upload_image_bytes(content, ext="png" if resized else ext)
+    if not new_url.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "参考图需要公网可访问的图片地址：请在「系统配置」中启用 OSS 存储后重试，"
+                "或改用纯文生图（不传参考图）"
+            ),
+        )
+    return new_url
 
 
 def _download_bytes(url: str, desc: str = "生成结果") -> bytes:
@@ -192,7 +225,7 @@ def _result_url(item) -> Optional[str]:
 def _resize_image_bytes(content: bytes, width: int, height: int) -> bytes:
     """把图片字节精确缩放为指定宽高（返回 PNG 字节）。"""
     try:
-        from PIL import Image
+        Image = _load_pil_image_module()
 
         img = Image.open(io.BytesIO(content))
         img = img.resize((width, height), Image.LANCZOS)
@@ -201,6 +234,8 @@ def _resize_image_bytes(content: bytes, width: int, height: int) -> bytes:
         out = io.BytesIO()
         img.save(out, format="PNG")
         return out.getvalue()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"生成结果缩放失败: {e}")
 
@@ -301,7 +336,16 @@ def generate_images(
 
     try:
         from dashscope import ImageSynthesis
+    except ImportError as e:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "服务端缺少 dashscope 依赖（阿里云百炼 SDK），"
+                "请在部署环境执行 pip install -r requirements.txt 后重启服务"
+            ),
+        ) from e
 
+    try:
         kwargs = dict(
             model=model,
             prompt=prompt,

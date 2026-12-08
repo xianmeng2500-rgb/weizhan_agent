@@ -14,4 +14,5 @@ python-dotenv>=1.0.1
 alembic>=1.13.1
 email-validator>=2.1.1
 dashscope>=1.23.8
+# AI 生图（参考图预检 / 结果缩放）必需；更新代码后需重新执行 pip install -r requirements.txt
 Pillow>=10.0.0

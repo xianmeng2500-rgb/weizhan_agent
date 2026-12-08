@@ -250,9 +250,17 @@ export function getFieldDefinition(type: string): FieldDefinition | undefined {
   return registry[type]
 }
 
+/** 组件库条目：在字段定义基础上带上注册表 key */
+export interface FieldLibraryItem extends FieldDefinition {
+  /** 注册表 key（可能与 type 不同，例如「性别」key=gender、type=radio） */
+  key: string
+}
+
 /** 获取某分类下的所有组件（用于组件库渲染） */
-export function getFieldsByCategory(category: string): FieldDefinition[] {
-  return Object.values(registry).filter((f) => f.category === category)
+export function getFieldsByCategory(category: string): FieldLibraryItem[] {
+  return Object.entries(registry)
+    .filter(([, f]) => f.category === category)
+    .map(([key, f]) => ({ ...f, key }))
 }
 
 /** 注册新字段类型（供后期扩展使用） */
