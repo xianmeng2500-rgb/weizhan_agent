@@ -136,11 +136,18 @@
             </el-form-item>
             <el-form-item v-if="field.props.showDeparture" label="去程方式选项">
               <div class="options-editor">
-                <div v-for="(opt, idx) in field.props.departureOptions" :key="'dep-' + idx" class="option-row">
-                  <el-input v-model="field.props.departureOptions[idx]" size="small" placeholder="去程方式" />
-                  <el-button link type="danger" size="small" @click="removeTransportOption('departure', idx)">
-                    <el-icon><Delete /></el-icon>
-                  </el-button>
+                <div v-for="(opt, idx) in getTransportOptions(field.props, 'departure')" :key="'dep-' + idx" class="transport-option-row">
+                  <div class="option-row-main">
+                    <el-input :model-value="opt.label" size="small" placeholder="去程方式"
+                      @input="(v: any) => onTransportOptionLabelChange('departure', idx, v)" />
+                    <el-button link type="danger" size="small" @click="removeTransportOption('departure', idx)">
+                      <el-icon><Delete /></el-icon>
+                    </el-button>
+                  </div>
+                  <el-checkbox :model-value="!opt.showNumber" size="small"
+                    @change="(v: any) => onTransportOptionShowNumberChange('departure', idx, !v)">
+                    不显示航班/车次号
+                  </el-checkbox>
                 </div>
                 <el-button type="primary" link size="small" @click="addTransportOption('departure')">
                   <el-icon><Plus /></el-icon> 添加选项
@@ -149,17 +156,25 @@
             </el-form-item>
             <el-form-item v-if="field.props.showReturn" label="回程方式选项">
               <div class="options-editor">
-                <div v-for="(opt, idx) in field.props.returnOptions" :key="'ret-' + idx" class="option-row">
-                  <el-input v-model="field.props.returnOptions[idx]" size="small" placeholder="回程方式" />
-                  <el-button link type="danger" size="small" @click="removeTransportOption('return', idx)">
-                    <el-icon><Delete /></el-icon>
-                  </el-button>
+                <div v-for="(opt, idx) in getTransportOptions(field.props, 'return')" :key="'ret-' + idx" class="transport-option-row">
+                  <div class="option-row-main">
+                    <el-input :model-value="opt.label" size="small" placeholder="回程方式"
+                      @input="(v: any) => onTransportOptionLabelChange('return', idx, v)" />
+                    <el-button link type="danger" size="small" @click="removeTransportOption('return', idx)">
+                      <el-icon><Delete /></el-icon>
+                    </el-button>
+                  </div>
+                  <el-checkbox :model-value="!opt.showNumber" size="small"
+                    @change="(v: any) => onTransportOptionShowNumberChange('return', idx, !v)">
+                    不显示航班/车次号
+                  </el-checkbox>
                 </div>
                 <el-button type="primary" link size="small" @click="addTransportOption('return')">
                   <el-icon><Plus /></el-icon> 添加选项
                 </el-button>
               </div>
             </el-form-item>
+            <p class="property-hint">勾选后，H5 端选择该交通方式时将隐藏「航班/车次号」输入框，且不会提交该值。</p>
           </el-form>
         </div>
       </div>
@@ -182,6 +197,9 @@ import {
   fieldSupportsPlaceholder,
   fieldSupportsOptions,
   fieldSupportsDefaultValue,
+  getTransportOptions,
+  normalizeTransportOptions,
+  type TransportOption,
 } from './fieldRegistry'
 
 const props = defineProps<{
@@ -216,21 +234,47 @@ function removeOption(index: number) {
   }
 }
 
-function addTransportOption(direction: 'departure' | 'return') {
-  if (!props.field || !props.field.props) return
-  const key = direction === 'departure' ? 'departureOptions' : 'returnOptions'
-  if (!Array.isArray(props.field.props[key])) {
-    props.field.props[key] = ['飞机', '火车', '其他']
-  }
-  props.field.props[key].push('新选项')
+type TransportDirection = 'departure' | 'return'
+
+function transportOptionKey(direction: TransportDirection) {
+  return direction === 'departure' ? 'departureOptions' : 'returnOptions'
 }
 
-function removeTransportOption(direction: 'departure' | 'return', index: number) {
-  if (!props.field || !props.field.props) return
-  const key = direction === 'departure' ? 'departureOptions' : 'returnOptions'
-  if (Array.isArray(props.field.props[key])) {
-    props.field.props[key].splice(index, 1)
-  }
+/** 所有改动都写回对象数组，旧数据（字符串数组）在首次编辑时自动升级 */
+function currentTransportOptions(direction: TransportDirection): TransportOption[] {
+  const key = transportOptionKey(direction)
+  return normalizeTransportOptions(props.field?.props?.[key])
+}
+function writeTransportOptions(direction: TransportDirection, list: TransportOption[]) {
+  if (!props.field) return
+  if (!props.field.props) props.field.props = {}
+  props.field.props[transportOptionKey(direction)] = list
+}
+
+function onTransportOptionLabelChange(direction: TransportDirection, index: number, value: any) {
+  const list = currentTransportOptions(direction)
+  if (!list[index]) return
+  list[index] = { ...list[index], label: String(value ?? '') }
+  writeTransportOptions(direction, list)
+}
+
+function onTransportOptionShowNumberChange(direction: TransportDirection, index: number, showNumber: boolean) {
+  const list = currentTransportOptions(direction)
+  if (!list[index]) return
+  list[index] = { ...list[index], showNumber }
+  writeTransportOptions(direction, list)
+}
+
+function addTransportOption(direction: TransportDirection) {
+  const list = currentTransportOptions(direction)
+  list.push({ label: '新选项', showNumber: true })
+  writeTransportOptions(direction, list)
+}
+
+function removeTransportOption(direction: TransportDirection, index: number) {
+  const list = currentTransportOptions(direction)
+  list.splice(index, 1)
+  writeTransportOptions(direction, list)
 }
 </script>
 
@@ -292,6 +336,31 @@ function removeTransportOption(direction: 'departure' | 'return', index: number)
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.transport-option-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fafafa;
+}
+
+.option-row-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.transport-option-row :deep(.el-checkbox) {
+  height: 20px;
+}
+
+.transport-option-row :deep(.el-checkbox__label) {
+  font-size: 12px;
+  color: #909399;
 }
 
 .checkbox-group-vertical {

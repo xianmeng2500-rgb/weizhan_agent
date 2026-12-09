@@ -1,69 +1,74 @@
 <template>
-  <div class="site-page" :class="'tpl-' + (site.template || 'default')" :style="pageStyle">
+  <div class="site-page" :class="['tpl-' + (site.template || 'default'), { 'site-page--free': site.layout === 'free' }]" :style="pageStyle">
     <!-- 背景图：铺满页面作为底层装饰（与后台预览一致：absolute + object-fit cover） -->
     <div v-if="site.background_image" class="bg-layer">
       <img :src="site.background_image" class="bg-image" alt="" />
     </div>
 
-    <!-- KV 区域 -->
-    <div class="kv-area" v-if="site.kv_image">
-      <img :src="site.kv_image" class="kv-image" />
-    </div>
-
-    <!-- 微站标题 -->
-    <div v-if="titleConfig.enabled" class="site-title" :style="titleStyle">
-      {{ titleConfig.text || site.name }}
-    </div>
-
-    <!-- 自由拖拽布局：纯图标模式，只显示图标（缩放即缩放图标） -->
-    <div v-if="site.layout === 'free'" class="free-layout">
-      <div
-        v-for="m in modules"
-        :key="m.id"
-        class="free-btn icon-only"
-        :class="{ 'has-height': m.height != null }"
-        :style="freeBtnStyle(m)"
-        @click="handleClick(m)"
-      >
-        <div class="free-btn-inner">
-          <img v-if="m.icon" :src="m.icon" class="btn-icon" />
-          <div v-else class="btn-icon-placeholder">{{ (m.title || '?').charAt(0) }}</div>
-        </div>
+    <!-- 自由拖拽：与后台预览画布 300×585 同宽高比，所有百分比坐标 100% 对应 -->
+    <div v-if="site.layout === 'free'" class="design-canvas">
+      <div class="kv-area" v-if="site.kv_image">
+        <img :src="site.kv_image" class="kv-image" />
       </div>
-    </div>
-
-    <!-- 九宫格 -->
-    <div v-else-if="site.layout === 'grid'" class="content-area" :style="{ paddingTop: (site.grid_offset_y || 0) + '%' }">
-      <div class="grid-layout">
+      <div v-if="titleConfig.enabled" class="site-title" :style="titleStyle">
+        {{ titleConfig.text || site.name }}
+      </div>
+      <!-- 纯图标模式：只显示图标（缩放即缩放图标） -->
+      <div class="free-layout">
         <div
           v-for="m in modules"
           :key="m.id"
-          class="grid-item"
+          class="free-btn icon-only"
+          :class="{ 'has-height': m.height != null }"
+          :style="freeBtnStyle(m)"
           @click="handleClick(m)"
         >
-          <img v-if="m.icon" :src="m.icon" class="grid-icon" />
-          <div v-else class="grid-icon-placeholder">{{ (m.title || '?').charAt(0) }}</div>
-          <div class="grid-title">{{ m.title }}</div>
+          <div class="free-btn-inner">
+            <img v-if="m.icon" :src="m.icon" class="btn-icon" />
+            <div v-else class="btn-icon-placeholder">{{ (m.title || '?').charAt(0) }}</div>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- 按钮列表布局 -->
-    <div v-else class="content-area" :style="{ paddingTop: (site.grid_offset_y || 0) + '%' }">
-      <div class="button-layout">
-        <div
-          v-for="m in modules"
-          :key="m.id"
-          class="button-item"
-          @click="handleClick(m)"
-        >
-          <img v-if="m.icon" :src="m.icon" class="btn-icon" />
-          <div v-else class="btn-icon-placeholder">{{ (m.title || '?').charAt(0) }}</div>
-          <span class="btn-text">{{ m.title }}</span>
-          <span class="btn-arrow">›</span>
+    <!-- 九宫格 / 按钮列表：保持原有布局 -->
+    <template v-else>
+      <div class="kv-area" v-if="site.kv_image">
+        <img :src="site.kv_image" class="kv-image" />
+      </div>
+      <div v-if="titleConfig.enabled" class="site-title" :style="titleStyle">
+        {{ titleConfig.text || site.name }}
+      </div>
+      <div v-if="site.layout === 'grid'" class="content-area" :style="{ paddingTop: (site.grid_offset_y || 0) + '%' }">
+        <div class="grid-layout">
+          <div
+            v-for="m in modules"
+            :key="m.id"
+            class="grid-item"
+            @click="handleClick(m)"
+          >
+            <img v-if="m.icon" :src="m.icon" class="grid-icon" />
+            <div v-else class="grid-icon-placeholder">{{ (m.title || '?').charAt(0) }}</div>
+            <div class="grid-title">{{ m.title }}</div>
+          </div>
         </div>
       </div>
-    </div>
+      <div v-else class="content-area" :style="{ paddingTop: (site.grid_offset_y || 0) + '%' }">
+        <div class="button-layout">
+          <div
+            v-for="m in modules"
+            :key="m.id"
+            class="button-item"
+            @click="handleClick(m)"
+          >
+            <img v-if="m.icon" :src="m.icon" class="btn-icon" />
+            <div v-else class="btn-icon-placeholder">{{ (m.title || '?').charAt(0) }}</div>
+            <span class="btn-text">{{ m.title }}</span>
+            <span class="btn-arrow">›</span>
+          </div>
+        </div>
+      </div>
+    </template>
 
     <button
       v-if="serviceConfig.enabled"
@@ -163,34 +168,32 @@ const titleStyle = computed(() => {
   const t = titleConfig.value
   const screenW = window.innerWidth || ADMIN_W
   const screenH = window.innerHeight || ADMIN_H
+  const isFree = site.value.layout === 'free'
+  // 自由布局：所有元素共用同比例设计画布，坐标直接用后台百分比，1:1 还原
+  // 其他布局：沿用原有的物理像素换算，避免改动已有页面表现
   const sx = ADMIN_W / screenW
   const sy = ADMIN_H / screenH
-  const fontScale = screenW / ADMIN_W
   return {
-    left: ((t.position_x ?? 5) * sx).toFixed(3) + '%',
-    top: ((t.position_y ?? 5) * sy).toFixed(3) + '%',
-    maxWidth: ((t.max_width ?? 80) * sx).toFixed(3) + '%',
+    left: isFree ? (t.position_x ?? 5) + '%' : ((t.position_x ?? 5) * sx).toFixed(3) + '%',
+    top: isFree ? (t.position_y ?? 5) + '%' : ((t.position_y ?? 5) * sy).toFixed(3) + '%',
+    maxWidth: isFree ? (t.max_width ?? 80) + '%' : ((t.max_width ?? 80) * sx).toFixed(3) + '%',
     fontFamily: TITLE_FONT_STACKS[t.font] || TITLE_FONT_STACKS.sans,
     color: t.color || '#333333',
-    fontSize: Math.round((t.size || 20) * fontScale) + 'px',
+    fontSize: Math.round((t.size || 20) * (screenW / ADMIN_W)) + 'px',
     fontWeight: t.bold ? '700' : '400',
   }
 })
 
-// 自由布局按钮样式 —— 基于后台预览参考尺寸缩放到实际屏幕
+// 自由布局按钮样式 —— 与后台预览共用同一套百分比坐标，不再做物理像素换算
 function freeBtnStyle(m: any): Record<string, string> {
-  const screenW = window.innerWidth || ADMIN_W
-  const screenH = window.innerHeight || ADMIN_H
-  const sx = ADMIN_W / screenW
-  const sy = ADMIN_H / screenH
-
+  const scale = (window.innerWidth || ADMIN_W) / ADMIN_W
   const style: Record<string, string> = {
-    left: ((m.position_x ?? 5) * sx).toFixed(3) + '%',
-    top: ((m.position_y ?? 10) * sy).toFixed(3) + '%',
+    left: (m.position_x ?? 5) + '%',
+    top: (m.position_y ?? 10) + '%',
   }
-  if (m.width != null) style.width = (m.width * sx).toFixed(3) + '%'
-  if (m.height != null) style.height = (m.height * sy).toFixed(3) + '%'
-  if (m.border_radius != null) style.borderRadius = m.border_radius + 'px'
+  if (m.width != null) style.width = m.width + '%'
+  if (m.height != null) style.height = m.height + '%'
+  if (m.border_radius != null) style.borderRadius = (m.border_radius * scale).toFixed(2) + 'px'
   if (m.bg_color) style.background = m.bg_color
   if (m.font_color) style.color = m.font_color
   return style
@@ -336,11 +339,24 @@ onMounted(loadSite)
 }
 
 /* ====== 自由布局 ====== */
+/* 设计画布：与后台 device-screen(300×585) 完全同宽高比。
+   KV / 标题 / 自由按钮都相对它定位，后台保存的百分比坐标 1:1 还原，
+   不同屏幕只是整体等比缩放，不会再出现「布局锁死在 300×585 左上角」的偏移。 */
+.design-canvas {
+  position: relative;
+  width: 100%;
+  height: calc(100vw * 585 / 300);
+  z-index: 1;
+}
+.design-canvas .site-title { position: absolute; }
+/* 画布可能高于一屏，背景图改为随页面铺满 */
+.site-page--free .bg-layer {
+  position: absolute;
+  height: calc(100% - env(safe-area-inset-top));
+}
 .free-layout {
-  position: fixed;
-  top: 0; left: 0;
-  width: 100vw;
-  height: 100vh;
+  position: absolute;
+  inset: 0;
   z-index: 2;
   pointer-events: none;
 }

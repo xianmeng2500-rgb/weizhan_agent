@@ -155,35 +155,53 @@
 
           <!-- 交通信息（去程/回程/备注） -->
           <template v-else-if="field.type === 'transport_info'">
-            <div class="field-card">
+            <div class="transport-block">
               <div class="field-header">
                 <span class="field-icon"><van-icon name="under-way-o" /></span>
                 <span class="field-label">{{ field.title }}</span>
                 <span v-if="field.required" class="required-mark">*</span>
               </div>
-              <div class="transport-info-block">
-                <div v-if="field.props?.showDeparture !== false" class="transport-section">
-                  <div class="transport-section-title"><van-icon name="logistics" class="section-icon" />去程信息</div>
+
+              <div v-if="field.props?.showDeparture !== false" class="transport-card">
+                <div class="transport-card-title">
+                  <van-icon name="logistics" /><span>去程信息</span>
+                </div>
+                <div class="transport-cell-list">
                   <van-field v-model="formData[field.id].departure_method"
-                    :name="field.id + '_departure_method'" placeholder="选择去程方式" readonly clickable
+                    :name="field.id + '_departure_method'" label="去程方式" placeholder="请选择"
+                    readonly clickable :is-link="!formReadonly"
                     :rules="field.required ? [{ required: true, message: '请选择去程方式' }] : []"
-                    :border="false" @click="openTransportPicker(field, 'departure_method')" />
-                  <van-field v-model="formData[field.id].departure_number"
-                    :name="field.id + '_departure_number'" placeholder="航班/车次号" :border="false" />
+                    :border="transportNumberVisible(field, 'departure')"
+                    @click="openTransportPicker(field, 'departure_method')" />
+                  <van-field v-if="transportNumberVisible(field, 'departure')" v-model="formData[field.id].departure_number"
+                    :name="field.id + '_departure_number'" label="航班/车次号"
+                    placeholder="请输入航班/车次号" :border="false" />
                 </div>
-                <div v-if="field.props?.showReturn !== false" class="transport-section">
-                  <div class="transport-section-title"><van-icon name="logistics" class="section-icon" />回程信息</div>
+              </div>
+
+              <div v-if="field.props?.showReturn !== false" class="transport-card">
+                <div class="transport-card-title">
+                  <van-icon name="logistics" /><span>回程信息</span>
+                </div>
+                <div class="transport-cell-list">
                   <van-field v-model="formData[field.id].return_method"
-                    :name="field.id + '_return_method'" placeholder="选择回程方式" readonly clickable
+                    :name="field.id + '_return_method'" label="回程方式" placeholder="请选择"
+                    readonly clickable :is-link="!formReadonly"
                     :rules="field.required ? [{ required: true, message: '请选择回程方式' }] : []"
-                    :border="false" @click="openTransportPicker(field, 'return_method')" />
-                  <van-field v-model="formData[field.id].return_number"
-                    :name="field.id + '_return_number'" placeholder="航班/车次号" :border="false" />
+                    :border="transportNumberVisible(field, 'return')"
+                    @click="openTransportPicker(field, 'return_method')" />
+                  <van-field v-if="transportNumberVisible(field, 'return')" v-model="formData[field.id].return_number"
+                    :name="field.id + '_return_number'" label="航班/车次号"
+                    placeholder="请输入航班/车次号" :border="false" />
                 </div>
-                <div v-if="field.props?.showRemark !== false" class="transport-section">
-                  <van-field v-model="formData[field.id].remark" :name="field.id + '_remark'"
-                    placeholder="备注信息" type="textarea" :rows="2" autosize :border="false" />
+              </div>
+
+              <div v-if="field.props?.showRemark !== false" class="transport-card transport-card--remark">
+                <div class="transport-card-title">
+                  <van-icon name="edit" /><span>备注</span>
                 </div>
+                <van-field v-model="formData[field.id].remark" :name="field.id + '_remark'"
+                  placeholder="选填，补充说明" type="textarea" :rows="2" autosize :border="false" />
               </div>
             </div>
           </template>
@@ -205,6 +223,11 @@
         </div>
 
         <div class="submit-area">
+          <!-- 提交失败（非权限类）：页面级常驻提示，不随 Toast 自动消失 -->
+          <div v-if="submitError" class="submit-error" role="alert">
+            <van-icon name="warning-o" />
+            <span>{{ submitError }}</span>
+          </div>
           <van-button round block type="primary" native-type="submit" :loading="submitting" :disabled="formReadonly" class="submit-btn">
             <van-icon v-if="!isSubmitted" name="send" class="submit-icon" />
             {{ canEdit ? '保存修改' : (isSubmitted ? '已提交' : (formConfig.buttonText || '提交')) }}
@@ -247,7 +270,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import api from '@/api'
@@ -273,10 +296,13 @@ const successVisible = ref(false)                    // 提交成功页
 const successTitle = ref('提交成功')                 // 成功页标题（提交/修改共用）
 const successDesc = ref('感谢您的报名，信息已成功提交！') // 成功页描述
 const site = ref<any>({})                            // 微站信息（用于主题）
+const submitError = ref('')                          // 非权限类提交失败的页面级常驻提示
+const editLocked = ref(false)                        // 后端明确拒绝修改后置位，把表单锁定为只读
 
-// 最终可修改 = 模块级允许提交后修改 且 单条数据级允许修改
+// 最终可修改 = 模块级允许提交后修改 且 单条数据级允许修改 且 未被后端拒绝过
 const canEdit = computed(() => {
-  return isSubmitted.value
+  return !editLocked.value
+    && isSubmitted.value
     && Boolean(formConfig.value.allowEditAfterSubmit)
     && submission.value?.allow_edit !== false
 })
@@ -373,7 +399,7 @@ const currentAreaField = ref<string>('')
 const showTransportPicker = ref(false)
 const currentTransportFieldId = ref<string>('')
 const currentTransportSubKey = ref<string>('')
-const currentTransportOptions = ref<string[]>([])
+const currentTransportOptions = ref<{ text: string; value: string }[]>([])
 // 协议弹窗状态
 const showAgreementPopup = ref(false)
 const currentAgreementField = ref<string>('')
@@ -452,16 +478,36 @@ function onAreaConfirm({ selectedOptions }: any) {
   showAreaPicker.value = false
 }
 
+// 交通方式选项：新结构 { label, showNumber }，兼容历史 string[] 配置
+const TRANSPORT_NO_NUMBER_LABELS = ['自行抵达']
+interface TransportOption { label: string; showNumber: boolean }
+function normalizeTransportOptions(raw: any): TransportOption[] {
+  const list: any[] = Array.isArray(raw) ? raw : ['飞机', '火车', '其他']
+  return list
+    .map((o: any) => typeof o === 'string'
+      ? { label: o, showNumber: !TRANSPORT_NO_NUMBER_LABELS.includes(o) }
+      : { label: String(o?.label ?? ''), showNumber: o?.showNumber !== false })
+    .filter((o) => o.label)
+}
+/** 当前所选交通方式是否显示「航班/车次号」输入框 */
+function transportNumberVisible(field: any, direction: 'departure' | 'return'): boolean {
+  const method = formData.value[field.id]?.[`${direction}_method`] || ''
+  if (!method) return true
+  const key = direction === 'departure' ? 'departureOptions' : 'returnOptions'
+  const opt = normalizeTransportOptions(field.props?.[key]).find((o) => o.label === method)
+  return opt ? opt.showNumber : true
+}
+
 // 交通方式选择器
 function openTransportPicker(field: any, subKey: string) {
   if (formReadonly.value) return
   currentTransportFieldId.value = field.id
   currentTransportSubKey.value = subKey
   const optionKey = subKey === 'departure_method' ? 'departureOptions' : 'returnOptions'
-  const raw = field.props?.[optionKey] || ['飞机', '火车', '其他']
   // Vant 4 picker 对 string[] columns 在 getColumnsType 中会触发
   // "Cannot use 'in' operator to search for 'children' in xxx"，统一转成对象数组
-  currentTransportOptions.value = raw.map((s: string) => ({ text: s, value: s }))
+  currentTransportOptions.value = normalizeTransportOptions(field.props?.[optionKey])
+    .map((o) => ({ text: o.label, value: o.label }))
   showTransportPicker.value = true
 }
 function onTransportPickerConfirm({ selectedOptions }: any) {
@@ -469,6 +515,12 @@ function onTransportPickerConfirm({ selectedOptions }: any) {
   const subKey = currentTransportSubKey.value
   if (formData.value[fieldId]) {
     formData.value[fieldId][subKey] = selectedOptions[0]?.text || ''
+    // 切换到「不显示号码」的方式时清空已填内容，避免提交残留值
+    const direction = subKey === 'departure_method' ? 'departure' : 'return'
+    const field = (formConfig.value.fields || []).find((f: any) => f.id === fieldId)
+    if (field && !transportNumberVisible(field, direction)) {
+      formData.value[fieldId][`${direction}_number`] = ''
+    }
   }
   showTransportPicker.value = false
 }
@@ -536,6 +588,7 @@ function collectImageUrls(fieldId: string): string[] {
 // 提交
 async function onSubmit() {
   if (formReadonly.value) return
+  submitError.value = ''
   // 图片必填校验
   let valid = true
   for (const field of formConfig.value.fields || []) {
@@ -554,7 +607,17 @@ async function onSubmit() {
 
   const data: Record<string, any> = {}
   for (const field of formConfig.value.fields || []) {
-    data[field.id] = field.type === 'image' ? collectImageUrls(field.id) : formData.value[field.id]
+    if (field.type === 'image') {
+      data[field.id] = collectImageUrls(field.id)
+    } else if (field.type === 'transport_info') {
+      // 隐藏号码框的方式不提交号码，兼顾历史数据回填的残留值
+      const val = { ...(formData.value[field.id] || {}) }
+      if (!transportNumberVisible(field, 'departure')) val.departure_number = ''
+      if (!transportNumberVisible(field, 'return')) val.return_number = ''
+      data[field.id] = val
+    } else {
+      data[field.id] = formData.value[field.id]
+    }
   }
 
   // 自动提取姓名/手机号
@@ -569,6 +632,19 @@ async function onSubmit() {
   submitting.value = true
   try {
     if (canEdit.value) {
+      // 提交前拉一次最新记录：管理员可能在后台关闭了单条数据的修改权限，
+      // 而页面未刷新时本地 submission.allow_edit 仍是旧值，直接 PUT 必然 403。
+      const latest: any = await api
+        .get(`/p/sites/${code}/modules/${moduleId}/form-submissions/mine`)
+        .catch(() => null) // 刷新失败不阻断，后续 PUT 由后端兜底校验
+      if (latest) {
+        submission.value = latest
+        if (latest.allow_edit === false) {
+          // 管理员已关闭修改权限：静默切为只读，不展示后端拒绝文案
+          editLocked.value = true
+          return
+        }
+      }
       // 修改模式：更新原记录
       await api.put(`/p/sites/${code}/modules/${moduleId}/form-submissions/mine`, {
         data,
@@ -589,7 +665,25 @@ async function onSubmit() {
     }
     successVisible.value = true
   } catch (err: any) {
-    showToast(err.response?.data?.detail || (canEdit.value ? '修改失败' : '提交失败'))
+    // 微站整体不可访问（下线/到期）走整页提示，与加载阶段保持一致
+    if (reportBlocked(err)) return
+    const status = err?.response?.status
+    const rawDetail = err?.response?.data?.detail
+    // 权限类 403：管理员关闭了修改权限，只静默把表单锁定为只读，
+    // 不把「该报名记录已被管理员禁止修改」这类后端文案展示给报名用户
+    if (status === 403 && typeof rawDetail === 'string'
+      && (rawDetail.includes('禁止修改') || rawDetail.includes('不支持提交后修改'))) {
+      editLocked.value = true
+      return
+    }
+    // 其余失败（网络异常/校验失败等）才做页面级提示；FastAPI 422 的 detail 是数组，统一转成字符串
+    const detail: string = typeof rawDetail === 'string'
+      ? rawDetail
+      : Array.isArray(rawDetail)
+        ? rawDetail.map((x: any) => x?.msg || String(x)).join('；')
+        : (canEdit.value ? '修改失败' : '提交失败')
+    submitError.value = detail
+    showToast({ message: detail, duration: 2500 })
   } finally {
     submitting.value = false
   }
@@ -657,7 +751,35 @@ watch(successVisible, (v) => {
   if (v) nextTick(() => window.scrollTo({ top: 0, left: 0, behavior: 'auto' }))
 })
 
-onMounted(loadModule)
+// 后台改了单条数据的修改权限后，用户从后台切回页面时不刷新也能同步状态
+// （只在页面重新可见时拉一次，不做轮询；失败静默，不打断当前操作）
+async function refreshMySubmission() {
+  if (!needsLogin.value || !isSubmitted.value) return
+  try {
+    const sub: any = await api.get(`/p/sites/${code}/modules/${moduleId}/form-submissions/mine`)
+    if (!sub) return
+    submission.value = sub
+    if (sub.allow_edit === false) {
+      // 同样静默锁定，不向用户展示后端拒绝文案
+      editLocked.value = true
+    } else if (editLocked.value) {
+      // 管理员重新开放修改：解除本地锁定，用户无需刷新页面
+      editLocked.value = false
+      submitError.value = ''
+    }
+  } catch {
+    // 静默失败
+  }
+}
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') refreshMySubmission()
+}
+
+onMounted(() => {
+  loadModule()
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
+onUnmounted(() => document.removeEventListener('visibilitychange', onVisibilityChange))
 </script>
 
 <style scoped>
@@ -1050,34 +1172,75 @@ onMounted(loadModule)
   border: none;
 }
 
-/* ===== 交通信息 ===== */
-.transport-info-block {
+/* ===== 交通信息：与简单字段一致的白底圆角卡片 + 横向单元格 ===== */
+.transport-block {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-bottom: 8px;
+  gap: 12px;
 }
-.transport-section {
-  background: #f7f8fa;
-  border-radius: 10px;
-  padding: 4px 12px 0;
-}
-.transport-section-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #646566;
+.transport-block .field-header {
   margin-bottom: 0;
-  padding: 10px 0 0;
+  padding: 0 2px;
+}
+.transport-card {
+  background: #fff;
+  border-radius: 14px;
+  padding: 0 16px 4px;
+  overflow: hidden;
+}
+.transport-card-title {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  padding: 13px 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #323233;
+  border-bottom: 1px solid #f0f2f5;
 }
-.section-icon {
+.transport-card-title .van-icon {
   color: var(--form-primary);
+  font-size: 16px;
 }
-.transport-section :deep(.van-field) {
+.transport-cell-list :deep(.van-field) {
+  padding: 13px 0;
   background: transparent;
-  padding: 6px 2px;
+}
+.transport-cell-list :deep(.van-field__label) {
+  min-width: 84px;
+  margin-right: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  color: #646566;
+}
+.transport-cell-list :deep(.van-field__control) {
+  font-size: 15px;
+  text-align: right;
+  color: #323233;
+}
+.transport-cell-list :deep(.van-field__control::placeholder) {
+  color: #c0c4cc;
+}
+.transport-cell-list :deep(.van-field__right-icon) {
+  color: #c0c4cc;
+}
+.transport-cell-list :deep(.van-cell::after) {
+  left: 0;
+  right: 0;
+  border-color: #f0f2f5;
+}
+/* 备注是多行文本，输入区域左对齐 */
+.transport-card--remark :deep(.van-field) {
+  padding: 12px 0 6px;
+  background: transparent;
+}
+.transport-card--remark :deep(.van-field__control) {
+  font-size: 15px;
+  text-align: left;
+  line-height: 1.6;
+}
+.transport-card--remark :deep(.van-field__control::placeholder) {
+  color: #c0c4cc;
 }
 
 /* ===== 图片上传 ===== */
@@ -1108,6 +1271,25 @@ onMounted(loadModule)
 .submit-area {
   margin-top: 28px;
   padding: 0 4px;
+}
+/* 提交失败常驻提示（不依赖 Toast，避免一闪而过/被单例覆盖后看不到） */
+.submit-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid #ffccc7;
+  border-radius: 12px;
+  background: #fff1f0;
+  color: #d93026;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.submit-error .van-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+  font-size: 16px;
 }
 .submit-btn {
   height: 50px;

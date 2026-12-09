@@ -7,9 +7,9 @@
         <span>去程信息</span>
       </div>
       <el-select disabled placeholder="选择去程方式" size="small" style="width: 100%; margin-bottom: 8px">
-        <el-option v-for="opt in departureOptions" :key="opt" :label="opt" :value="opt" />
+        <el-option v-for="opt in departureOptions" :key="opt.label" :label="opt.label" :value="opt.label" />
       </el-select>
-      <el-input disabled placeholder="航班/车次号" size="small" />
+      <el-input v-if="departureShowNumber" disabled placeholder="航班/车次号" size="small" />
     </div>
 
     <!-- 回程信息 -->
@@ -19,9 +19,9 @@
         <span>回程信息</span>
       </div>
       <el-select disabled placeholder="选择回程方式" size="small" style="width: 100%; margin-bottom: 8px">
-        <el-option v-for="opt in returnOptions" :key="opt" :label="opt" :value="opt" />
+        <el-option v-for="opt in returnOptions" :key="opt.label" :label="opt.label" :value="opt.label" />
       </el-select>
-      <el-input disabled placeholder="航班/车次号" size="small" />
+      <el-input v-if="returnShowNumber" disabled placeholder="航班/车次号" size="small" />
     </div>
 
     <!-- 备注 -->
@@ -38,19 +38,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Position, EditPen } from '@element-plus/icons-vue'
+import { getTransportOptions } from '../fieldRegistry'
 import type { FormField } from '../types'
 
 const props = defineProps<{
   field: FormField
 }>()
 
-const departureOptions = computed(() => {
-  return props.field.props?.departureOptions || ['飞机', '火车', '其他']
-})
+const departureOptions = computed(() => getTransportOptions(props.field.props, 'departure'))
+const returnOptions = computed(() => getTransportOptions(props.field.props, 'return'))
 
-const returnOptions = computed(() => {
-  return props.field.props?.returnOptions || ['飞机', '火车', '其他']
-})
+// 只要有一个方式需要填写就显示号码框；全部隐藏时画布预览也不再展示
+const departureShowNumber = computed(() => departureOptions.value.some((o) => o.showNumber))
+const returnShowNumber = computed(() => returnOptions.value.some((o) => o.showNumber))
 </script>
 
 <style scoped>

@@ -115,10 +115,32 @@
   }
   .form-tip.info { color: #337ecc; background: #ecf5ff; }
 
-  /* 交通 */
-  .transport-section { background: #f7f8fa; border-radius: 10px; padding: 4px 12px 0; margin-bottom: 10px; }
-  .transport-section-title { font-size: 13px; font-weight: 600; color: #646566; padding: 10px 0 0; display: flex; align-items: center; gap: 5px; }
-  .transport-section-title i { color: var(--fp); font-style: normal; }
+  /* 交通信息：白底卡片 + 横向单元格 */
+  .transport-block { display: flex; flex-direction: column; gap: 12px; }
+  .transport-block .field-header { margin-bottom: 0; padding: 0 2px; }
+  .transport-card {
+    background: #fff; border-radius: 14px; padding: 0 16px 4px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.04); overflow: hidden;
+  }
+  .transport-card-title {
+    display: flex; align-items: center; gap: 6px; padding: 13px 0 10px;
+    font-size: 15px; font-weight: 600; color: #323233; border-bottom: 1px solid #f0f2f5;
+  }
+  .transport-card-title i { color: var(--fp); font-style: normal; }
+  .transport-cell {
+    display: flex; align-items: center; padding: 13px 0; font-size: 15px;
+    border-bottom: 1px solid #f0f2f5;
+  }
+  .transport-cell:last-child { border-bottom: none; }
+  .transport-cell label { min-width: 84px; margin-right: 10px; font-weight: 500; color: #646566; }
+  .transport-cell .val { flex: 1; text-align: right; color: #323233; }
+  .transport-cell .val.ph { color: #c0c4cc; }
+  .transport-cell .arrow { color: #c0c4cc; font-size: 14px; margin-left: 4px; }
+  .transport-card--remark textarea {
+    width: 100%; border: none; outline: none; resize: none; background: transparent;
+    font-family: inherit; font-size: 15px; line-height: 1.6; padding: 12px 0 6px; color: #323233;
+  }
+  .transport-card--remark textarea::placeholder { color: #c0c4cc; }
 
   /* 图片上传模拟 */
   .uploader { display: flex; gap: 10px; padding: 6px 2px 10px; }
@@ -233,19 +255,31 @@
             </div>
 
             <!-- 交通信息 -->
-            <div class="field-card">
+            <div class="transport-block">
               <div class="field-header">
                 <span class="field-icon">🚌</span><span class="field-label">交通信息</span><span class="req">*</span>
               </div>
-              <div class="transport-section">
-                <div class="transport-section-title"><i>🚚</i>去程信息</div>
-                <input class="field-input" placeholder="选择去程方式" value="高铁">
-                <input class="field-input" placeholder="航班/车次号">
+              <div class="transport-card">
+                <div class="transport-card-title"><i>🚚</i>去程信息</div>
+                <div class="transport-cell">
+                  <label>去程方式</label><span class="val">高铁</span><span class="arrow">›</span>
+                </div>
+                <div class="transport-cell">
+                  <label>航班/车次号</label><span class="val ph">请输入航班/车次号</span>
+                </div>
               </div>
-              <div class="transport-section">
-                <div class="transport-section-title"><i>🚚</i>回程信息</div>
-                <input class="field-input" placeholder="选择回程方式">
-                <input class="field-input" placeholder="航班/车次号">
+              <div class="transport-card">
+                <div class="transport-card-title"><i>🚚</i>回程信息</div>
+                <div class="transport-cell">
+                  <label>回程方式</label><span class="val ph">请选择</span><span class="arrow">›</span>
+                </div>
+                <div class="transport-cell">
+                  <label>航班/车次号</label><span class="val ph">请输入航班/车次号</span>
+                </div>
+              </div>
+              <div class="transport-card transport-card--remark">
+                <div class="transport-card-title"><i>✎</i>备注</div>
+                <textarea rows="2" placeholder="选填，补充说明"></textarea>
               </div>
             </div>
 

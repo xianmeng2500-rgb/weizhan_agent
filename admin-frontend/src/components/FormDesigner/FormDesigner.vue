@@ -182,8 +182,16 @@ watch(() => config.value.fields, () => {
         showDeparture: true,
         showReturn: true,
         showRemark: true,
-        departureOptions: ['飞机', '火车', '其他'],
-        returnOptions: ['飞机', '火车', '其他'],
+        departureOptions: [
+          { label: '飞机', showNumber: true },
+          { label: '火车', showNumber: true },
+          { label: '其他', showNumber: true },
+        ],
+        returnOptions: [
+          { label: '飞机', showNumber: true },
+          { label: '火车', showNumber: true },
+          { label: '其他', showNumber: true },
+        ],
       }
     }
   })

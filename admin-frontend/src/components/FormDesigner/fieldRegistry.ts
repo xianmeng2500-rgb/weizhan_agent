@@ -224,8 +224,16 @@ const registry: Record<string, FieldDefinition> = {
       showDeparture: true,
       showReturn: true,
       showRemark: true,
-      departureOptions: ['飞机', '火车', '其他'],
-      returnOptions: ['飞机', '火车', '其他'],
+      departureOptions: [
+        { label: '飞机', showNumber: true },
+        { label: '火车', showNumber: true },
+        { label: '其他', showNumber: true },
+      ],
+      returnOptions: [
+        { label: '飞机', showNumber: true },
+        { label: '火车', showNumber: true },
+        { label: '其他', showNumber: true },
+      ],
     },
   },
 
@@ -283,7 +291,8 @@ export function createFieldFromDefinition(type: string, label?: string): import(
     type: def.type,
     title: label || def.defaultTitle || '未命名字段',
     required: false,
-    props: { ...(def.defaultProps || {}) },
+    // 深拷贝：defaultProps 内含选项数组，浅拷贝会让多个交通信息字段共享同一份配置
+    props: JSON.parse(JSON.stringify(def.defaultProps || {})),
   }
 
   if (def.defaultPlaceholder) {
@@ -322,4 +331,44 @@ export function fieldHasCustomPreview(type: string): boolean {
 /** 判断字段是否有自定义属性 */
 export function fieldHasCustomProperties(type: string): boolean {
   return registry[type]?.hasCustomProperties ?? false
+}
+
+/* -------------------------------------------------------------------------- */
+/* 交通信息选项                                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 交通方式选项。
+ * 新结构：{ label, showNumber }（showNumber 决定选中该方式时是否显示航班/车次号输入框）。
+ * 历史数据里 departureOptions / returnOptions 是纯字符串数组，读取时统一规范化。
+ */
+export interface TransportOption {
+  label: string
+  showNumber: boolean
+}
+
+/** 历史 string[] 配置里这些方式默认不填航班/车次号（仅作兼容兜底） */
+export const TRANSPORT_NO_NUMBER_LABELS = ['自行抵达']
+
+const DEFAULT_TRANSPORT_OPTIONS = ['飞机', '火车', '其他']
+
+export function normalizeTransportOptions(raw: any): TransportOption[] {
+  const list: any[] = Array.isArray(raw) ? raw : DEFAULT_TRANSPORT_OPTIONS
+  return list
+    .map((o: any) => {
+      if (typeof o === 'string') {
+        return { label: o, showNumber: !TRANSPORT_NO_NUMBER_LABELS.includes(o) }
+      }
+      return {
+        label: String(o?.label ?? ''),
+        showNumber: o?.showNumber !== false,
+      }
+    })
+    .filter((o) => o.label)
+}
+
+/** 读取某个方向的交通方式选项（已规范化，兼容旧数据） */
+export function getTransportOptions(fieldProps: any, direction: 'departure' | 'return'): TransportOption[] {
+  const key = direction === 'departure' ? 'departureOptions' : 'returnOptions'
+  return normalizeTransportOptions(fieldProps?.[key])
 }
