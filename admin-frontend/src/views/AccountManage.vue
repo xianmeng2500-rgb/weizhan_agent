@@ -77,17 +77,17 @@
         <input
           ref="fileInputRef"
           type="file"
-          accept=".csv,.txt"
+          accept=".xlsx,.xls"
           style="display: none"
           @change="onImportFileChange"
         />
-        <el-button :icon="Upload" @click="pickImportFile">上传 CSV 文件</el-button>
+        <el-button :icon="Upload" @click="pickImportFile">上传 Excel 文件</el-button>
         <span v-if="importFileName" class="import-file-name">已读取：{{ importFileName }}</span>
         <div class="form-tip">
-          支持 .csv / .txt（UTF-8 编码）；上传后内容自动填入下方文本框，确认无误再点「导入」。也可先下载模板填写后上传。
+          支持 .xlsx / .xls；第一行为表头，导入时自动跳过。上传后内容自动填入下方文本框，确认无误再点「导入」。也可先下载模板填写后上传。
         </div>
       </div>
-      <el-input v-model="importText" type="textarea" :rows="10" placeholder="请按格式粘贴账号数据，或上传 CSV 文件" />
+      <el-input v-model="importText" type="textarea" :rows="10" placeholder="请按格式粘贴账号数据，或上传 Excel 文件" />
       <template #footer>
         <el-button @click="importVisible = false">取消</el-button>
         <el-button type="primary" :loading="importing" @click="doImport">导入</el-button>
@@ -203,7 +203,10 @@ const importGuide = computed(() => {
   const sample2Parts = [...sample2Values]
   if (requirePassword.value) sample2Parts.push('pass456')
   sample2Parts.push('李四')
-  return `格式：每行一个账号，用逗号分隔：${headerParts.join(',')}<br>示例：<br>${sampleParts.join(',')}<br>${sample2Parts.join(',')}`
+  return `格式：Excel 表格，一行一个账号，列顺序：${headerParts.join('、')}<br>`
+    + `第一行为表头，导入时自动跳过；请下载模板按列填写。<br>`
+    + `示例：<br>${sampleParts.join(',')}<br>${sample2Parts.join(',')}<br>`
+    + `也可直接在下方按「逗号分隔」粘贴数据（同样会跳过表头行）。`
 })
 
 // --- 方法 ---
@@ -273,33 +276,55 @@ function pickImportFile() {
   fileInputRef.value?.click()
 }
 
+/** CSV 单元格转义：含逗号/引号/换行时用双引号包裹，内部双引号翻倍 */
+function csvEscape(cell: string): string {
+  return /[",\n\r]/.test(cell) ? '"' + cell.replace(/"/g, '""') + '"' : cell
+}
+
 async function onImportFileChange(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
   const ext = (file.name.split('.').pop() || '').toLowerCase()
-  if (!['csv', 'txt'].includes(ext)) {
-    ElMessage.warning('仅支持 .csv / .txt 文件')
+  if (!['xlsx', 'xls'].includes(ext)) {
+    ElMessage.warning('仅支持 .xlsx / .xls 格式的 Excel 文件')
     input.value = ''
     return
   }
   try {
-    const text = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result || ''))
-      reader.onerror = () => reject(new Error('read failed'))
-      reader.readAsText(file, 'UTF-8')
-    })
-    // 去掉 UTF-8 BOM、统一换行符；模板示例行以 # 开头，导入时会被跳过
-    importText.value = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
-    importFileName.value = file.name
-    if (importText.value.includes('\uFFFD')) {
-      ElMessage.warning('文件内容疑似非 UTF-8 编码，请另存为 UTF-8 编码的 CSV 后再上传')
-    } else {
-      ElMessage.success(`已读取 ${file.name}，请确认内容后点击「导入」`)
+    const XLSX = await import('xlsx')
+    const buf = await file.arrayBuffer()
+    const wb = XLSX.read(new Uint8Array(buf), { type: 'array' })
+    // 优先读模板生成的「账号导入」工作表，否则取第一个工作表
+    const sheetName = wb.SheetNames.includes('账号导入') ? '账号导入' : wb.SheetNames[0]
+    const ws = wb.Sheets[sheetName]
+    if (!ws) {
+      ElMessage.warning('Excel 中没有可读取的工作表')
+      return
     }
+    const rows = XLSX.utils.sheet_to_json<any[]>(ws, {
+      header: 1,
+      defval: '',
+      blankrows: false,
+    }) as any[][]
+    // 单元格统一转字符串；去掉单元格内换行，避免回填到文本框后破坏按行解析
+    const normalized = rows.map((row) =>
+      (row || []).map((cell) => String(cell ?? '').replace(/[\r\n]+/g, ' ').trim())
+    )
+    // 过滤掉第一行表头；再去掉全空行
+    const dataRows = normalized.slice(1).filter((row) => row.some((c) => c !== ''))
+    if (!dataRows.length) {
+      ElMessage.warning('未读取到账号数据（第一行表头已自动跳过），请在第二行起填写')
+      importText.value = ''
+      importFileName.value = ''
+      return
+    }
+    // 转成逗号分隔文本回填，复用 doImport 现有的字段映射逻辑
+    importText.value = dataRows.map((row) => row.map(csvEscape).join(',')).join('\n')
+    importFileName.value = file.name
+    ElMessage.success(`已读取 ${file.name}，共 ${dataRows.length} 行（已跳过表头），请确认后点击「导入」`)
   } catch {
-    ElMessage.error('文件读取失败，请重试')
+    ElMessage.error('Excel 文件解析失败，请确认文件未损坏且为 .xlsx / .xls 格式')
   } finally {
     input.value = '' // 允许重复选择同一个文件
   }
@@ -311,28 +336,62 @@ function resetImportDialog() {
   if (fileInputRef.value) fileInputRef.value.value = ''
 }
 
-function exportTemplate() {
-  const headers: string[] = loginFields.value.map((f) => f.display_name)
-  const sampleValues: string[] = loginFields.value.map((f) => {
-    if (f.key === 'username') return 'user001'
-    if (f.key === 'phone') return '13800138000'
-    return 'value001'
-  })
-  const headerParts = [...headers]
-  if (requirePassword.value) headerParts.push('密码')
-  headerParts.push('昵称')
-  const sampleParts = [...sampleValues]
-  if (requirePassword.value) sampleParts.push('pass123')
-  sampleParts.push('张三')
-  // 示例行以 # 开头，上传模板时会被 doImport 跳过，避免把示例当成真实账号导入
-  const content = headerParts.join(',') + '\n# 示例：' + sampleParts.join(',') + '\n'
-  const blob = new Blob(['\ufeff' + content], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = '账号导入模板.csv'
-  a.click()
-  URL.revokeObjectURL(url)
+async function exportTemplate() {
+  try {
+    const XLSX = await import('xlsx')
+    const headers: string[] = loginFields.value.map((f) => f.display_name)
+    const sampleValues: string[] = loginFields.value.map((f) => {
+      if (f.key === 'username') return 'user001'
+      if (f.key === 'phone') return '13800138000'
+      return 'value001'
+    })
+    const headerParts = [...headers]
+    if (requirePassword.value) headerParts.push('密码')
+    headerParts.push('昵称')
+    const sampleParts = [...sampleValues]
+    if (requirePassword.value) sampleParts.push('pass123')
+    sampleParts.push('张三')
+    const sample2Values: string[] = loginFields.value.map((f) => f.key === 'username' ? 'user002' : f.key === 'phone' ? '13900139000' : 'value002')
+    const sample2Parts = [...sample2Values]
+    if (requirePassword.value) sample2Parts.push('pass456')
+    sample2Parts.push('李四')
+
+    // 工作表 1：只放表头，用户从第二行开始填；导入时第一行会被自动跳过，
+    // 因此不放示例数据行，避免示例被当成真实账号导入
+    const dataSheet = XLSX.utils.aoa_to_sheet([headerParts])
+    dataSheet['!cols'] = headerParts.map((h) => ({ wch: Math.max(18, h.length * 2 + 6) }))
+
+    // 工作表 2：列顺序与示例，仅作参考，上传时固定读第一个工作表，不会被导入
+    const guideRows: string[][] = [
+      ['列顺序', ...headerParts],
+      ['示例 1', ...sampleParts],
+      ['示例 2', ...sample2Parts],
+      [],
+      ['填写说明', '请回到「账号导入」工作表，从第二行开始填写，一行一个账号'],
+      ['填写说明', '第一行为表头，导入时会自动跳过；请勿调换工作表顺序或名称'],
+      ['填写说明', '账号、手机号等长数字建议将单元格设为「文本」格式，避免被 Excel 转成科学计数法'],
+      ['填写说明', '「填写说明」工作表仅供参考，不会被导入'],
+    ]
+    const guideSheet = XLSX.utils.aoa_to_sheet(guideRows)
+    guideSheet['!cols'] = [{ wch: 14 }, ...headerParts.map(() => ({ wch: 18 }))]
+
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, dataSheet, '账号导入')
+    XLSX.utils.book_append_sheet(wb, guideSheet, '填写说明')
+    // 不用 XLSX.writeFile（浏览器下部分打包环境会依赖 Node fs），直接生成字节手动下载
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer
+    const blob = new Blob([out], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = '账号导入模板.xlsx'
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch {
+    ElMessage.error('模板生成失败，请重试')
+  }
 }
 
 async function doImport() {

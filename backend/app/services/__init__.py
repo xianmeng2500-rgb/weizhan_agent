@@ -275,7 +275,13 @@ def upload_image_bytes(content: bytes, ext: str = "png") -> str:
             if not domain.startswith("http://") and not domain.startswith("https://"):
                 domain = f"https://{domain}"
             return f"{domain}/{file_key}"
-        return f"https://{storage_config['bucket_name']}.{storage_config['endpoint']}/{file_key}"
+        # 上传本身仍走配置的 endpoint（ECS 上常用 -internal 内网域名，更快更省），
+        # 但对外返回的 URL 必须换成公网域名：百炼 DashScope 等外部服务不在同一 VPC 内，
+        # 用内网 endpoint 拼出的地址它无法解析，图生图会报 "url error, please check url!"。
+        endpoint = (storage_config["endpoint"] or "").replace(
+            "-internal.aliyuncs.com", ".aliyuncs.com"
+        )
+        return f"https://{storage_config['bucket_name']}.{endpoint}/{file_key}"
 
     # 本地存储
     upload_dir = os.path.join(

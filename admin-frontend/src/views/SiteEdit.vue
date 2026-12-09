@@ -1088,6 +1088,8 @@ const router = useRouter()
 const auth = useAuthStore()
 // 与母级工作台共享签到开关：勾选后模块管理立即出现「我的二维码」，无需刷新页面
 const workspaceNeedCheckin = inject('workspaceNeedCheckin', ref(false))
+// 新建 / 改名 / 删除微站后同步刷新左侧导航栏（由 Layout 提供）
+const refreshSiteNav = inject<() => Promise<void>>('refreshSiteNav', async () => {})
 
 const isEdit = computed(() => !!route.params.id)
 const uploadHeaders = computed(() => ({ Authorization: `Bearer ${auth.token}` }))
@@ -1821,6 +1823,7 @@ async function deleteSite() {
   try {
     await api.delete(`/sites/${route.params.id}`)
     ElMessage.success('已删除')
+    await refreshSiteNav()
     router.replace('/sites')
   } catch {
     ElMessage.error('删除失败')
@@ -1912,6 +1915,8 @@ async function handleSave() {
 
       ElMessage.success('保存成功')
       isDirty.value = false
+      // 改名后左侧导航栏的站名需要同步更新
+      await refreshSiteNav()
       // 保存后以服务端为准回写共享状态，保证模块管理里的选项与站点配置一致
       workspaceNeedCheckin.value = form.need_checkin
     } else {
@@ -1920,6 +1925,7 @@ async function handleSave() {
       if (templateId) data.template_id = templateId
       const res: any = await api.post('/sites', data)
       ElMessage.success('创建成功')
+      await refreshSiteNav()
       router.replace(`/sites/${res.id}/edit`)
     }
   } finally {

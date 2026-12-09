@@ -230,7 +230,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, provide } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/store/auth'
 import { useSiteStore } from '@/store/site'
@@ -291,6 +291,17 @@ async function loadSites(page = 1) {
     // ignore
   }
 }
+
+/**
+ * 供子路由页面在「新建 / 改名 / 删除微站」后调用，刷新左侧导航栏的站名列表。
+ * 侧栏带分页：若删除后当前页变空，自动回退到上一页，避免留下一片空白。
+ */
+async function refreshSiteNav() {
+  const page = sitesPage.value
+  await loadSites(page)
+  if (sites.value.length === 0 && page > 1) await loadSites(page - 1)
+}
+provide('refreshSiteNav', refreshSiteNav)
 
 const checkinProjects = ref<any[]>([])
 const checkinPage = ref(1)

@@ -109,7 +109,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Plus, Monitor } from '@element-plus/icons-vue'
@@ -119,6 +119,8 @@ import api from '@/api'
 
 const router = useRouter()
 const auth = useAuthStore()
+// 删除微站后同步刷新左侧导航栏的站名列表（由 Layout 提供）
+const refreshSiteNav = inject<() => Promise<void>>('refreshSiteNav', async () => {})
 
 const list = ref([])
 const loading = ref(false)
@@ -254,6 +256,7 @@ async function deleteSite(row: any) {
   await api.delete(`/sites/${row.id}`)
   ElMessage.success('已删除')
   loadData()
+  await refreshSiteNav()
 }
 
 onMounted(loadData)

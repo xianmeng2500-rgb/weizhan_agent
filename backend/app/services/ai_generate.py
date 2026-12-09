@@ -8,8 +8,10 @@
 - 生成结果 URL 为 DashScope 临时地址，下载后转存到 OSS/本地，返回持久地址
 """
 import io
+import logging
 import math
 import os
+import urllib.parse
 import urllib.request
 from http import HTTPStatus
 from typing import Optional
@@ -20,6 +22,8 @@ from app.config import settings
 from app.database import SessionLocal
 from app.models.system_config import SystemConfig
 from app.services import upload_image_bytes
+
+logger = logging.getLogger(__name__)
 
 # 图生图专用模型（2026 年百炼有效模型；wanx2.1-i2i-turbo 已下架）
 I2I_MODEL = "wan2.5-i2i-preview"
@@ -147,6 +151,46 @@ def _ensure_reference_size(content: bytes) -> tuple[bytes, bool]:
         raise HTTPException(status_code=502, detail=f"参考图处理失败: {e}")
 
 
+def _assert_public_image_url(url: str) -> None:
+    """把传给百炼的参考图 URL 打进日志并拦截明显不可公网访问的地址。
+
+    线上排查 "url error, please check url!" 时，最关键的信息就是「实际传了哪个 URL」，
+    因此无论成功失败都先落一条日志；同时对内网/本地/私有地址提前给出明确提示，
+    避免把问题推到百炼端才报一个含糊的 url error。
+    """
+    logger.info("AI 图生图参考图 URL: %s", url)
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400,
+            detail=f"参考图地址不是公网 URL（{url[:120]}），百炼无法拉取，请检查 OSS 存储配置",
+        )
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+    except ValueError:
+        host = ""
+    private_prefixes = (
+        "127.", "0.", "169.254.", "192.168.", "10.",
+        "172.16.", "172.17.", "172.18.", "172.19.",
+        "172.20.", "172.21.", "172.22.", "172.23.",
+        "172.24.", "172.25.", "172.26.", "172.27.",
+        "172.28.", "172.29.", "172.30.", "172.31.",
+    )
+    is_internal = (
+        "-internal.aliyuncs.com" in host
+        or host in ("localhost", "127.0.0.1", "0.0.0.0")
+        or host.startswith(private_prefixes)
+    )
+    if host and is_internal:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"参考图地址 {url[:120]} 使用了内网/本地域名（{host}），百炼服务端无法访问。"
+                "请把「系统配置 → OSS Endpoint」改为公网 endpoint（去掉 -internal），"
+                "或配置一个已绑定 OSS、可公网访问的自定义域名"
+            ),
+        )
+
+
 def _resolve_reference_image(reference_image_url: str) -> str:
     """参考图处理：获取图片字节 → 校验/缩放输入尺寸（保持宽高比）→ 返回公网可访问 URL。
 
@@ -182,6 +226,7 @@ def _resolve_reference_image(reference_image_url: str) -> str:
 
     content, resized = _ensure_reference_size(content)
     if not resized and public_url:
+        _assert_public_image_url(public_url)
         return public_url
 
     # 缩放后的图（或本地文件）没有公网地址，转存换取模型可访问的 URL
@@ -194,6 +239,7 @@ def _resolve_reference_image(reference_image_url: str) -> str:
                 "或改用纯文生图（不传参考图）"
             ),
         )
+    _assert_public_image_url(new_url)
     return new_url
 
 
@@ -364,6 +410,21 @@ def generate_images(
     except HTTPException:
         raise
     except Exception as e:
+        msg = str(e)
+        # 百炼报 url error = 它拉不到 images 里的地址。把实际 URL 带出来，线上一次报错即可定位，
+        # 不用再翻日志猜是内网 endpoint / 自定义域名 / 旧版 base64 代码中的哪一个。
+        if "url error" in msg.lower() and image_ref:
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"调用通义万相失败: {msg}。"
+                    f"本次传给模型的参考图地址为 {image_ref}，百炼服务端无法访问该地址。"
+                    "请依次检查：① 该 URL 用手机 4G（脱离服务器内网）能否直接打开图片；"
+                    "② 系统配置中 OSS Endpoint 是否误填了 -internal 内网域名；"
+                    "③ OSS 自定义域名是否已绑定 OSS 且允许公共读；"
+                    "④ 线上后端是否已更新为最新版本并重启（旧版本传 base64 data URI 必报此错）。"
+                ),
+            ) from e
         raise HTTPException(status_code=502, detail=f"调用通义万相失败: {e}")
 
     if rsp.status_code != HTTPStatus.OK:

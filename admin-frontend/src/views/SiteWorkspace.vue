@@ -49,7 +49,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, provide, onMounted, watch } from 'vue'
+import { ref, computed, provide, inject, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, Monitor, Grid, UserFilled, TrendCharts } from '@element-plus/icons-vue'
@@ -62,6 +62,8 @@ import Stats from './Stats.vue'
 const route = useRoute()
 const router = useRouter()
 const siteId = computed(() => route.params.id as string)
+// 删除微站后同步刷新左侧导航栏（由 Layout 提供）
+const refreshSiteNav = inject<() => Promise<void>>('refreshSiteNav', async () => {})
 
 const siteName = ref('')
 const siteStatus = ref('draft')
@@ -156,6 +158,7 @@ async function deleteSite() {
   try {
     await api.delete(`/sites/${siteId.value}`)
     ElMessage.success('已删除')
+    await refreshSiteNav()
     router.replace('/sites')
   } catch {
     ElMessage.error('删除失败')
