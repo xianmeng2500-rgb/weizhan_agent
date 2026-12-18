@@ -22,6 +22,11 @@ _REQUIRED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "sites": [
         ("online_at", "DATETIME NULL COMMENT '最近一次上线时间(UTC)'"),
         ("offline_at", "DATETIME NULL COMMENT '自动下线时间(UTC)'"),
+        ("grid_columns", "INT NULL DEFAULT 3 COMMENT '九宫格每行列数(2或3)'"),
+    ],
+    # 自由拖拽按钮「是否显示标题」
+    "modules": [
+        ("show_title", "TINYINT(1) NULL DEFAULT NULL COMMENT '自由布局是否显示按钮标题(null/0=仅显示图标)'"),
     ],
     # 邮箱自助注册 / 邮箱验证码登录
     "users": [

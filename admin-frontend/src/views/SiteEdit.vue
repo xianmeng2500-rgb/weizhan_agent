@@ -391,8 +391,9 @@
 
           <div v-show="leftTab === 'modules'" class="left-tab-panel">
             <div class="left-scroll">
-              <div v-if="!isEdit" class="empty-hint">请先保存微站基本信息，再管理页面和按钮</div>
-              <div v-else class="module-list">
+              <div class="module-list">
+                <div v-if="!isEdit" class="empty-hint">请先保存微站基本信息，再管理页面和按钮</div>
+                <template v-else>
                 <!-- 页面标题（页面装饰元素，层级最高，可在预览区拖拽定位） -->
                 <div
                   class="module-item title-item"
@@ -414,6 +415,19 @@
                     <el-switch v-model="form.title_config.enabled" size="small" @change="markDirty" @click.stop />
                   </div>
                 </div>
+                </template>
+
+                <!-- 九宫格列数配置：页面标题下方，仅九宫格布局显示；创建/编辑均可选，默认一行三列 -->
+                <div v-if="form.layout === 'grid'" class="grid-columns-config">
+                  <div class="grid-columns-title">每行按钮数</div>
+                  <el-radio-group v-model="form.grid_columns" size="small" @change="onGridColumnsChange">
+                    <el-radio-button :value="2">一行两列</el-radio-button>
+                    <el-radio-button :value="3">一行三列</el-radio-button>
+                  </el-radio-group>
+                  <div class="hint">默认一行三列</div>
+                </div>
+
+                <template v-if="isEdit">
                 <div
                   v-for="(m, idx) in modules"
                   :key="m.id"
@@ -447,6 +461,7 @@
                     </el-popconfirm>
                   </div>
                 </div>
+                </template>
               </div>
               <!-- 九宫格/按钮列表模式：按钮垂直位置设置 -->
               <div v-if="isEdit && (form.layout === 'grid' || form.layout === 'button')" class="grid-offset-config">
@@ -455,7 +470,7 @@
                   <el-slider
                     v-model="form.grid_offset_y"
                     :min="0"
-                    :max="60"
+                    :max="90"
                     :step="0.5"
                     :show-tooltip="false"
                     style="flex: 1"
@@ -506,16 +521,28 @@
               <div
                 v-for="m in modules"
                 :key="m.id"
-                class="preview-btn free-btn icon-only"
-                :class="{ dragging: draggingId === m.id, resizing: resizingId === m.id, selected: selectedModuleId === m.id, 'has-height': m.height != null }"
+                class="preview-btn free-btn"
+                :class="{
+                  'icon-only': m.show_title !== true,
+                  'with-title': m.show_title === true,
+                  dragging: draggingId === m.id,
+                  resizing: resizingId === m.id,
+                  selected: selectedModuleId === m.id,
+                  'has-height': m.height != null,
+                }"
                 :style="freeBtnStyle(m)"
                 @pointerdown="startDrag($event, m)"
                 @click.stop="selectedModuleId = m.id"
                 @dblclick="selectedModuleId = m.id"
               >
-                <div class="free-btn-inner">
+                <div
+                  class="free-btn-inner"
+                  :class="m.show_title === true ? ['icon-' + (m.icon_position || 'top'), 'align-' + (m.content_align || 'center')] : []"
+                >
                   <img v-if="m.icon" :src="m.icon" class="btn-icon" />
                   <div v-else class="btn-icon-placeholder">{{ (m.title || '?').charAt(0) }}</div>
+                  <span v-if="m.show_title === true" class="btn-text">{{ m.title }}</span>
+                  <span v-if="m.show_title === true && m.show_arrow === true" class="btn-arrow">›</span>
                 </div>
 
                 <!-- 选中态缩放手柄 -->
@@ -557,7 +584,7 @@
 
                 <!-- 九宫格布局 -->
                 <div v-if="form.layout === 'grid'" class="content-area" :style="{ paddingTop: (form.grid_offset_y || 0) + '%' }">
-                  <div class="grid-layout">
+                  <div class="grid-layout" :style="{ gridTemplateColumns: `repeat(${form.grid_columns || 3}, 1fr)` }">
                     <div
                       v-for="m in modules"
                       :key="m.id"
@@ -707,6 +734,15 @@
 
             <!-- 自由拖拽模式: 尺寸与形状 -->
             <template v-if="form.layout === 'free'">
+              <div class="field-block">
+                <label class="field-label">显示标题</label>
+                <el-switch
+                  :model-value="selectedModule.show_title === true"
+                  @change="(v: any) => onShowTitleChange(v)"
+                />
+                <span class="field-hint" style="margin-left: 8px">关闭时只显示图标，图标背景透明</span>
+              </div>
+
               <div class="inspector-divider">尺寸与形状</div>
 
               <div class="field-block">
@@ -862,10 +898,10 @@
               <div class="field-block">
                 <label class="field-label">显示箭头</label>
                 <el-switch
-                  :model-value="selectedModule.show_arrow !== false"
+                  :model-value="selectedModule.show_arrow === true"
                   @change="(v: any) => onShowArrowChange(v)"
                 />
-                <span class="field-hint" style="margin-left: 8px">关闭后隐藏按钮右侧的 › 箭头</span>
+                <span class="field-hint" style="margin-left: 8px">显示标题后生效，开启显示按钮右侧的 › 箭头</span>
               </div>
             </template>
 
@@ -1213,6 +1249,7 @@ const form = reactive({
   }>,
   login_form_config: { position: 'center' } as { position?: string },
   grid_offset_y: 0,
+  grid_columns: 3,
   start_time: '',
   end_time: '',
   close_message: '',
@@ -1443,12 +1480,20 @@ function onColorChange(field: 'bg_color' | 'font_color', value: string | null) {
   patchModule(m, { [field]: m[field] })
 }
 
-// 箭头显示开关: null=默认显示, false=隐藏, true=强制显示
+// 箭头显示开关: 仅在自由拖拽「显示标题」开启时生效
 function onShowArrowChange(v: boolean) {
   const m = selectedModule.value
   if (!m) return
-  m.show_arrow = v ? null : false
-  patchModule(m, { show_arrow: m.show_arrow })
+  m.show_arrow = v
+  patchModule(m, { show_arrow: v })
+}
+
+// 是否显示标题: 关闭=纯图标(背景透明), 开启=图标+标题
+function onShowTitleChange(v: boolean) {
+  const m = selectedModule.value
+  if (!m) return
+  m.show_title = v
+  patchModule(m, { show_title: v })
 }
 
 // 缩放手柄拖拽: e/w 调宽, n/s 调高, 四角同时调
@@ -1630,6 +1675,17 @@ async function patchGridOffset() {
     const siteId = route.params.id as string
     await api.put(`/sites/${siteId}`, { grid_offset_y: form.grid_offset_y })
   } catch { /* 位置变更不弹错误提示 */ }
+}
+
+// --- 九宫格列数切换：编辑模式即时持久化（与按钮位置偏移一致），创建模式随保存提交 ---
+async function onGridColumnsChange(val: any) {
+  form.grid_columns = val === 2 ? 2 : 3
+  markDirty()
+  if (!isEdit.value) return
+  try {
+    const siteId = route.params.id as string
+    await api.put(`/sites/${siteId}`, { grid_columns: form.grid_columns })
+  } catch { /* 列数变更不弹错误提示，仍可随「保存」再次提交 */ }
 }
 
 // --- 左侧图层拖拽排序 ---
@@ -1988,6 +2044,7 @@ onMounted(async () => {
         ...(res.login_form_config || {}),
       },
       grid_offset_y: res.grid_offset_y ?? 0,
+      grid_columns: res.grid_columns === 2 ? 2 : 3,
       start_time: res.start_time || '',
       end_time: res.end_time || '',
       close_message: res.close_message || '',
@@ -2439,6 +2496,36 @@ defineExpose({
   margin-top: 8px;
 }
 
+/* 按钮管理面板：九宫格列数配置（页面标题下方） */
+.grid-columns-config {
+  margin-top: 2px;
+  padding: 10px 12px;
+  background: #f5f7fa;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+}
+.grid-columns-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+  margin-bottom: 8px;
+}
+.grid-columns-config :deep(.el-radio-group) {
+  display: flex;
+  width: 100%;
+}
+.grid-columns-config :deep(.el-radio-button) {
+  flex: 1;
+}
+.grid-columns-config :deep(.el-radio-button__inner) {
+  width: 100%;
+}
+.grid-columns-config .hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #909399;
+}
+
 /* 按钮管理面板：九宫格垂直位置设置 */
 .grid-offset-config {
   margin-top: 12px;
@@ -2701,12 +2788,13 @@ defineExpose({
   touch-action: none;
   box-sizing: border-box;
 }
-/* 自由布局纯图标模式：只显示图标，隐藏文字/箭头，缩放即缩放图标 */
+/* 纯图标模式：背景强制透明，不受模板主题 / 自定义背景色影响 */
 .free-btn.icon-only {
   padding: 0;
   width: 44px;
   height: 44px;
-  background: transparent;
+  background: transparent !important;
+  border: none !important;
   justify-content: center;
   align-items: center;
 }
@@ -2722,6 +2810,34 @@ defineExpose({
   object-fit: contain;
   border-radius: inherit;
   font-size: 20px;
+}
+
+/* 显示标题模式：默认尺寸按画布百分比，与 H5 同比例 */
+.free-btn.with-title {
+  width: 20%;
+  height: 12%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.free-btn.with-title .btn-icon,
+.free-btn.with-title .btn-icon-placeholder {
+  width: 60%;
+  height: auto;
+  max-height: 70%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border-radius: inherit;
+}
+.free-btn.with-title .btn-text {
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: 12px;
+  color: inherit;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* 内部内容容器：图标/标题/箭头按布局方向排列 */
 .free-btn-inner {
@@ -2897,8 +3013,10 @@ defineExpose({
   white-space: nowrap;
 }
 .tpl-dark .btn-text { color: #fff; }
-.tpl-dark .preview-btn { background: rgba(255, 255, 255, 0.1); }
-.tpl-festive .preview-btn { border: 1px solid #ffd700; }
+/* 自由拖拽按钮不套模板卡片背景/边框，保持图标背景透明 */
+.tpl-dark .preview-btn:not(.free-btn) { background: rgba(255, 255, 255, 0.1); }
+.tpl-festive .preview-btn:not(.free-btn) { border: 1px solid #ffd700; }
+.tpl-dark .free-btn.with-title { color: #fff; }
 .btn-arrow {
   color: #ccc;
   font-size: 18px;

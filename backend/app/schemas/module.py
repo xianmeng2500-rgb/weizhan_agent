@@ -27,6 +27,7 @@ class ModuleBase(BaseModel):
     icon_position: Optional[str] = Field(None, description="图标相对标题位置(left/right/top/bottom)")
     content_align: Optional[str] = Field(None, description="内容水平对齐(left/center/right)")
     show_arrow: Optional[bool] = Field(None, description="是否显示右侧箭头(null=默认显示)")
+    show_title: Optional[bool] = Field(None, description="自由布局是否显示按钮标题(null=仅显示图标)")
 
     @model_validator(mode="before")
     @classmethod
@@ -66,6 +67,7 @@ class ModuleUpdate(BaseModel):
     icon_position: Optional[str] = None
     content_align: Optional[str] = None
     show_arrow: Optional[bool] = None
+    show_title: Optional[bool] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -103,6 +105,7 @@ class ModuleOut(BaseModel):
     icon_position: Optional[str] = None
     content_align: Optional[str] = None
     show_arrow: Optional[bool] = None
+    show_title: Optional[bool] = None
     created_at: datetime
     updated_at: datetime
 

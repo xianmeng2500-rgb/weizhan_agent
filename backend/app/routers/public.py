@@ -216,6 +216,7 @@ def get_site_public(
         "login_fields_config": _login_fields_config(site),
         "login_form_config": _login_form_config(site),
         "grid_offset_y": site.grid_offset_y,
+        "grid_columns": site.grid_columns or 3,
         "need_login": site.need_login,
         "login_require_password": site.login_require_password,
         "need_checkin": site.need_checkin,
@@ -454,6 +455,7 @@ def get_visible_modules(
             icon_position=m.icon_position,
             content_align=m.content_align,
             show_arrow=m.show_arrow,
+            show_title=m.show_title,
             created_at=m.created_at,
             updated_at=m.updated_at,
         ))

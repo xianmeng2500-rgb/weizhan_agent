@@ -405,6 +405,13 @@ def generate_images(
         # 旧模型的 base_image_url 已随 wanx2.1-i2i 系列下架
         if image_ref:
             kwargs["images"] = [image_ref]
+            # 关键：显式指定 image2image 接口，不能依赖 SDK 自动识别模型名。
+            # dashscope 1.26.7+ 的 _get_input 会根据 "wan2.5-i2i" 自动切到 image2image，
+            # 但 1.23.8 只认 "imageedit"，会把 wan2.5-i2i-preview 当成文生图发到 text2image
+            # 接口，服务端无法解析 → InvalidParameter: url error, please check url!
+            # （官方 FAQ 明确该报错里的 url 并非指图片链接，而是模型与接口不匹配）
+            # 旧版 call() 同样支持 task 参数且优先级最高，故此处对两个版本都生效。
+            kwargs["task"] = "image2image"
 
         rsp = ImageSynthesis.call(**kwargs)
     except HTTPException:

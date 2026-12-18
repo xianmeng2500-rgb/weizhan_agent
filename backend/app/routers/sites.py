@@ -42,7 +42,7 @@ _MODULE_FIELDS = (
     "title", "icon", "sort_order", "content_type", "external_url", "rich_content",
     "form_config", "schedule_config", "qrcode_config", "is_active",
     "position_x", "position_y", "width", "height", "border_radius",
-    "bg_color", "font_color", "icon_position", "content_align", "show_arrow",
+    "bg_color", "font_color", "icon_position", "content_align", "show_arrow", "show_title",
 )
 
 
@@ -114,6 +114,7 @@ def _to_out(site: Site, db: Session) -> SiteOut:
         login_fields_config=_login_fields_config(site),
         login_form_config=_login_form_config(site),
         grid_offset_y=site.grid_offset_y,
+        grid_columns=site.grid_columns,
         need_login=site.need_login,
         login_require_password=site.login_require_password,
         need_checkin=site.need_checkin,
@@ -218,6 +219,8 @@ def create_site(
         login_form_config=json.dumps(req.login_form_config, ensure_ascii=False) if req.login_form_config else None,
         need_login=req.need_login,
         login_require_password=req.login_require_password,
+        # 九宫格列数不属于模板外观字段（模板表无此列），由请求显式提供，默认 3
+        grid_columns=req.grid_columns or 3,
         start_time=req.start_time,
         end_time=req.end_time,
         close_message=req.close_message,

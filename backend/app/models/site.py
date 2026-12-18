@@ -25,6 +25,7 @@ class Site(Base):
     login_fields_config = Column(Text, nullable=True, comment="登录字段配置JSON")
     login_form_config = Column(Text, nullable=True, comment="登录表单配置JSON(位置等)")
     grid_offset_y = Column(Float, nullable=True, default=0.0, comment="九宫格布局垂直偏移百分比(0-100)")
+    grid_columns = Column(Integer, nullable=True, default=3, comment="九宫格每行列数(2或3)，默认3")
     need_login = Column(Boolean, default=False, nullable=False, comment="是否需要登录")
     login_require_password = Column(Boolean, default=True, nullable=False, comment="登录是否需要密码")
     need_checkin = Column(Boolean, default=False, nullable=False, comment="是否需要签到系统")

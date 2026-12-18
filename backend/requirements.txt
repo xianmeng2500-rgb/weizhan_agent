@@ -13,6 +13,10 @@ oss2>=2.18.1
 python-dotenv>=1.0.1
 alembic>=1.13.1
 email-validator>=2.1.1
-dashscope>=1.23.8
+# wan2.5-i2i-preview 图生图要求 SDK >= 2.0.1；1.x 会把模型发到 text2image 接口，
+# 报 "InvalidParameter: url error, please check url!"（该报错与图片链接无关）。
+# 注意：已装旧版的环境执行 pip install -r requirements.txt 不会自动升级，
+# 需显式执行 pip install -U "dashscope>=2.0.1" 后重启服务。
+dashscope>=2.0.1
 # AI 生图（参考图预检 / 结果缩放）必需；更新代码后需重新执行 pip install -r requirements.txt
 Pillow>=10.0.0

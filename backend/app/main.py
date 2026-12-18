@@ -98,6 +98,24 @@ async def lifespan(app: FastAPI):
             ", ".join(missing_deps),
         )
 
+    # dashscope 版本自检：官方要求 >= 2.0.1 才完整支持 wan2.5-i2i-preview 的 images 参数。
+    # 低于该版本时图生图会把模型发到 text2image 接口，报 "url error, please check url!"。
+    # 用 >= 声明时，已装旧版的环境执行 pip install -r requirements.txt 不会自动升级，
+    # 故在启动时明确告警，避免再次出现「本地好、线上坏」。
+    if "dashscope" not in missing_deps:
+        try:
+            from importlib.metadata import version as _pkg_version
+            _ds_ver = _pkg_version("dashscope")
+            _ds_parts = tuple(int(p) for p in _ds_ver.split(".")[:2] if p.isdigit())
+            if _ds_parts and _ds_parts < (2, 0):
+                logger.warning(
+                    "[WARNING] dashscope 版本 %s 过低（要求 >= 2.0.1），图生图会报 "
+                    "'url error, please check url!'。请执行 pip install -U 'dashscope>=2.0.1' 后重启服务",
+                    _ds_ver,
+                )
+        except Exception:
+            pass
+
     # 尝试连接数据库并初始化
     try:
         # 创建所有表

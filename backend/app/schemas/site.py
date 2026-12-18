@@ -21,6 +21,7 @@ class SiteBase(BaseModel):
     login_fields_config: Optional[list[dict[str, Any]]] = None
     login_form_config: Optional[dict[str, Any]] = None
     grid_offset_y: Optional[float] = 0.0
+    grid_columns: Optional[int] = Field(3, ge=2, le=3, description="九宫格每行列数：2 或 3")
     need_login: bool = False
     login_require_password: bool = True
     need_checkin: bool = False
@@ -60,6 +61,7 @@ class SiteUpdate(BaseModel):
     login_fields_config: Optional[list[dict[str, Any]]] = None
     login_form_config: Optional[dict[str, Any]] = None
     grid_offset_y: Optional[float] = None
+    grid_columns: Optional[int] = Field(None, ge=2, le=3)
     need_login: Optional[bool] = None
     login_require_password: Optional[bool] = None
     need_checkin: Optional[bool] = None
@@ -89,6 +91,7 @@ class SiteOut(BaseModel):
     login_fields_config: Optional[list[dict[str, Any]]] = None
     login_form_config: Optional[dict[str, Any]] = None
     grid_offset_y: Optional[float] = None
+    grid_columns: Optional[int] = None
     need_login: bool
     login_require_password: bool = True
     need_checkin: bool = False

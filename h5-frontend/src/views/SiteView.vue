@@ -13,19 +13,28 @@
       <div v-if="titleConfig.enabled" class="site-title" :style="titleStyle">
         {{ titleConfig.text || site.name }}
       </div>
-      <!-- 纯图标模式：只显示图标（缩放即缩放图标） -->
+      <!-- 自由拖拽：默认纯图标（背景透明）；开启「显示标题」后叠加标题文字 -->
       <div class="free-layout">
         <div
           v-for="m in modules"
           :key="m.id"
-          class="free-btn icon-only"
-          :class="{ 'has-height': m.height != null }"
+          class="free-btn"
+          :class="{
+            'icon-only': m.show_title !== true,
+            'with-title': m.show_title === true,
+            'has-height': m.height != null,
+          }"
           :style="freeBtnStyle(m)"
           @click="handleClick(m)"
         >
-          <div class="free-btn-inner">
+          <div
+            class="free-btn-inner"
+            :class="m.show_title === true ? ['icon-' + (m.icon_position || 'top'), 'align-' + (m.content_align || 'center')] : []"
+          >
             <img v-if="m.icon" :src="m.icon" class="btn-icon" />
             <div v-else class="btn-icon-placeholder">{{ (m.title || '?').charAt(0) }}</div>
+            <span v-if="m.show_title === true" class="btn-text">{{ m.title }}</span>
+            <span v-if="m.show_title === true && m.show_arrow === true" class="btn-arrow">›</span>
           </div>
         </div>
       </div>
@@ -40,7 +49,7 @@
         {{ titleConfig.text || site.name }}
       </div>
       <div v-if="site.layout === 'grid'" class="content-area" :style="{ paddingTop: (site.grid_offset_y || 0) + '%' }">
-        <div class="grid-layout">
+        <div class="grid-layout" :style="{ gridTemplateColumns: `repeat(${site.grid_columns === 2 ? 2 : 3}, 1fr)` }">
           <div
             v-for="m in modules"
             :key="m.id"
@@ -364,10 +373,13 @@ onMounted(loadSite)
   position: absolute;
   display: flex;
   align-items: center;
-  padding: 8px 14px;
+  padding: 0;
   gap: 6px;
   white-space: nowrap;
-  background: rgba(255, 255, 255, 0.95);
+  /* 自由拖拽按钮只呈现图标（及可选标题），图标背景一律透明 */
+  background: transparent;
+  border: none;
+  box-shadow: none;
   border-radius: 10px;
   cursor: pointer;
   box-sizing: border-box;
@@ -375,12 +387,12 @@ onMounted(loadSite)
 }
 .free-btn:active { transform: scale(0.96); }
 
-/* 自由布局纯图标模式：只显示图标，隐藏文字/箭头 */
+/* 纯图标模式：背景强制透明，不受模板主题 / 自定义背景色影响 */
 .free-btn.icon-only {
-  padding: 0;
   width: 44px;
   height: 44px;
-  background: transparent;
+  background: transparent !important;
+  border: none !important;
   box-shadow: none;
   justify-content: center;
   align-items: center;
@@ -397,6 +409,31 @@ onMounted(loadSite)
   object-fit: contain;
   border-radius: inherit;
   font-size: 20px;
+}
+
+/* 显示标题模式：默认尺寸按画布百分比，与后台预览同比例 */
+.free-btn.with-title {
+  width: 20%;
+  height: 12%;
+}
+.free-btn.with-title .btn-icon,
+.free-btn.with-title .btn-icon-placeholder {
+  width: 60%;
+  height: auto;
+  max-height: 70%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border-radius: inherit;
+}
+.free-btn.with-title .btn-text {
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: 12px;
+  color: inherit;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 内部内容容器 */
@@ -509,6 +546,7 @@ onMounted(loadSite)
 /* ====== 九宫格 ====== */
 .grid-layout {
   display: grid;
+  /* 默认值（一行三列）；模板上内联 gridTemplateColumns 按 site.grid_columns 覆盖 */
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
 }
@@ -552,18 +590,17 @@ onMounted(loadSite)
 /* ====== 暗色模板 ====== */
 .tpl-dark .btn-text { color: #fff; }
 .tpl-dark .grid-title { color: #fff; }
-.tpl-dark .free-btn { background: rgba(255, 255, 255, 0.1); }
 .tpl-dark .grid-item { background: rgba(255, 255, 255, 0.1); }
 .tpl-dark .button-item { background: rgba(255, 255, 255, 0.1); }
+/* 自由拖拽按钮保持透明，仅标题文字跟随暗色模板 */
+.tpl-dark .free-btn.with-title { color: #fff; }
 
 /* ====== 节日模板 ====== */
-.tpl-festive .free-btn { border: 1px solid #ffd700; }
-
-/* 纯图标模式不受模板风格背景/边框影响 */
-.tpl-dark .free-btn.icon-only { background: transparent; }
-.tpl-festive .free-btn.icon-only { border: none; }
 .tpl-festive .grid-item { border: 1px solid #ffd700; }
 .tpl-festive .button-item { border: 1px solid #ffd700; }
+
+/* 纯图标模式兜底：不受模板风格背景/边框影响 */
+.tpl-dark .free-btn.icon-only { background: transparent; border: none; }
 
 /* ====== 客服悬浮按钮 ====== */
 .service-float {

@@ -34,6 +34,7 @@ class Module(Base):
     icon_position = Column(String(10), nullable=True, comment="图标相对标题位置(left/right/top/bottom，null=left)")
     content_align = Column(String(10), nullable=True, comment="内容水平对齐(left/center/right，null=center)")
     show_arrow = Column(Boolean, nullable=True, comment="是否显示右侧箭头(null=默认显示)")
+    show_title = Column(Boolean, nullable=True, comment="自由布局是否显示按钮标题(null/False=仅显示图标)")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), comment="创建时间")
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), comment="更新时间")
 
